@@ -167,6 +167,8 @@ function setupTables() {
         status TEXT NOT NULL DEFAULT 'sent',
         result TEXT DEFAULT '',
         tracking_number TEXT DEFAULT '',
+        courier TEXT DEFAULT '',
+        shipping_proof TEXT DEFAULT '',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )`);
@@ -257,15 +259,21 @@ function setupTables() {
           resolve();
           return;
         }
-        const ensureClaimTrackingNumber = next => db.all('PRAGMA table_info(inverter_claims)', (claimPragmaErr, claimColumns) => {
+        const ensureClaimColumns = next => db.all('PRAGMA table_info(inverter_claims)', (claimPragmaErr, claimColumns) => {
           if (claimPragmaErr) return reject(claimPragmaErr);
-          if (claimColumns.some(column => column.name === 'tracking_number')) return next();
-          db.run("ALTER TABLE inverter_claims ADD COLUMN tracking_number TEXT DEFAULT ''", alterErr => alterErr ? reject(alterErr) : next());
+          const existing = new Set(claimColumns.map(column => column.name));
+          const missing = [['tracking_number', "TEXT DEFAULT ''"], ['courier', "TEXT DEFAULT ''"], ['shipping_proof', "TEXT DEFAULT ''"]].filter(([name]) => !existing.has(name));
+          const addNext = index => {
+            if (index >= missing.length) return next();
+            const [name, definition] = missing[index];
+            db.run(`ALTER TABLE inverter_claims ADD COLUMN ${name} ${definition}`, alterErr => alterErr ? reject(alterErr) : addNext(index + 1));
+          };
+          addNext(0);
         });
         const ensureToolAssetPhoto = () => db.all('PRAGMA table_info(tool_assets)', (assetPragmaErr, assetColumns) => {
           if (assetPragmaErr) return reject(assetPragmaErr);
-          if (assetColumns.some(column => column.name === 'photo')) return ensureClaimTrackingNumber(resolve);
-          db.run('ALTER TABLE tool_assets ADD COLUMN photo TEXT', alterErr => alterErr ? reject(alterErr) : ensureClaimTrackingNumber(resolve));
+          if (assetColumns.some(column => column.name === 'photo')) return ensureClaimColumns(resolve);
+          db.run('ALTER TABLE tool_assets ADD COLUMN photo TEXT', alterErr => alterErr ? reject(alterErr) : ensureClaimColumns(resolve));
         });
         const ensureToolEventRequester = () => db.all('PRAGMA table_info(tool_events)', (eventPragmaErr, eventColumns) => {
           if (eventPragmaErr) return reject(eventPragmaErr);
@@ -1195,24 +1203,43 @@ async function importPanels(panelsArray, { requireWarehouseStock = false } = {})
   return { success: true, count: results.filter(Boolean).length };
 }
 
+function normalizeInverterClaim(row) {
+  if (!row) return row;
+  if (typeof row.shipping_proof === 'string') {
+    try { row.shipping_proof = row.shipping_proof ? JSON.parse(row.shipping_proof) : null; }
+    catch { row.shipping_proof = null; }
+  }
+  return row;
+}
+function normalizeShippingProof(proof) {
+  if (proof == null) return null;
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (!proof || typeof proof !== 'object' || !allowedTypes.includes(proof.type) || typeof proof.data !== 'string' || !proof.data.startsWith(`data:${proof.type};base64,`) || proof.data.length > 1400000) {
+    throw equipmentError('ไฟล์หลักฐานไม่ถูกต้องหรือมีขนาดเกิน 1 MB');
+  }
+  return { name: String(proof.name || 'shipping-proof').slice(0, 200), type: proof.type, data: proof.data };
+}
 function getInverterClaims() {
-  if (useJsonStore) return Promise.resolve([...(memoryStore.inverterClaims || [])].sort((a, b) => String(b.sent_at).localeCompare(String(a.sent_at))));
-  return new Promise((resolve, reject) => db.all('SELECT * FROM inverter_claims ORDER BY sent_at DESC, id DESC', (err, rows) => err ? reject(err) : resolve(rows || [])));
+  if (useJsonStore) return Promise.resolve([...(memoryStore.inverterClaims || [])].map(normalizeInverterClaim).sort((a, b) => String(b.sent_at).localeCompare(String(a.sent_at))));
+  return new Promise((resolve, reject) => db.all('SELECT * FROM inverter_claims ORDER BY sent_at DESC, id DESC', (err, rows) => err ? reject(err) : resolve((rows || []).map(normalizeInverterClaim))));
 }
 function saveInverterClaim(payload, id = null) {
-  const fields = ['model', 'serial_number', 'project_name', 'sent_at', 'contact_person', 'status', 'result', 'tracking_number'];
+  const fields = ['model', 'serial_number', 'project_name', 'sent_at', 'contact_person', 'status', 'result', 'tracking_number', 'courier'];
   const claim = Object.fromEntries(fields.map(key => [key, String(payload?.[key] || '').trim()]));
+  const proof = normalizeShippingProof(payload?.shipping_proof);
   if (fields.slice(0, 5).some(key => !claim[key])) return Promise.reject(equipmentError('กรุณากรอกข้อมูลรุ่น, Serial Number, โครงการ, วันที่ส่งเคลม และผู้รับเรื่องให้ครบ'));
   if (!['sent', 'checking', 'repairing', 'replacement', 'resolved'].includes(claim.status)) claim.status = 'sent';
   if (useJsonStore) {
     memoryStore.inverterClaims ||= [];
-    if (id) { const item = memoryStore.inverterClaims.find(row => Number(row.id) === Number(id)); if (!item) return Promise.reject(equipmentError('ไม่พบรายการเคลม')); Object.assign(item, claim, { updated_at: new Date().toISOString() }); return Promise.resolve({ success: true, claim: item }); }
-    const item = { id: Date.now(), ...claim, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; memoryStore.inverterClaims.unshift(item); saveJsonStore(); return Promise.resolve({ success: true, claim: item });
+    if (id) { const item = memoryStore.inverterClaims.find(row => Number(row.id) === Number(id)); if (!item) return Promise.reject(equipmentError('ไม่พบรายการเคลม')); Object.assign(item, claim, { shipping_proof: proof, updated_at: new Date().toISOString() }); saveJsonStore(); return Promise.resolve({ success: true, claim: item }); }
+    const item = { id: Date.now(), ...claim, shipping_proof: proof, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; memoryStore.inverterClaims.unshift(item); saveJsonStore(); return Promise.resolve({ success: true, claim: item });
   }
   return new Promise((resolve, reject) => {
-    const done = err => err ? reject(err) : getInverterClaims().then(items => resolve({ success: true, claim: items.find(row => Number(row.id) === Number(id)) })).catch(reject);
-    if (id) db.run('UPDATE inverter_claims SET model=?, serial_number=?, project_name=?, sent_at=?, contact_person=?, status=?, result=?, tracking_number=?, updated_at=CURRENT_TIMESTAMP WHERE id=?', [...fields.map(key => claim[key]), Number(id)], function(err) { if (err) return reject(err); if (!this.changes) return reject(equipmentError('ไม่พบรายการเคลม')); done(); });
-    else db.run('INSERT INTO inverter_claims (model, serial_number, project_name, sent_at, contact_person, status, result, tracking_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', fields.map(key => claim[key]), function(err) { if (err) return reject(err); db.get('SELECT * FROM inverter_claims WHERE id=?', [this.lastID], (getErr, row) => getErr ? reject(getErr) : resolve({ success: true, claim: row })); });
+    if (id) {
+      db.run('UPDATE inverter_claims SET model=?, serial_number=?, project_name=?, sent_at=?, contact_person=?, status=?, result=?, tracking_number=?, courier=?, shipping_proof=?, updated_at=CURRENT_TIMESTAMP WHERE id=?', [...fields.map(key => claim[key]), JSON.stringify(proof), Number(id)], function(err) { if (err) return reject(err); if (!this.changes) return reject(equipmentError('ไม่พบรายการเคลม')); getInverterClaims().then(items => resolve({ success: true, claim: items.find(row => Number(row.id) === Number(id)) })).catch(reject); });
+    } else {
+      db.run('INSERT INTO inverter_claims (model, serial_number, project_name, sent_at, contact_person, status, result, tracking_number, courier, shipping_proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...fields.map(key => claim[key]), JSON.stringify(proof)], function(err) { if (err) return reject(err); db.get('SELECT * FROM inverter_claims WHERE id=?', [this.lastID], (getErr, row) => getErr ? reject(getErr) : resolve({ success: true, claim: normalizeInverterClaim(row) })); });
+    }
   });
 }
 function deleteInverterClaim(id) {

@@ -256,9 +256,34 @@ class SolarTrackingApp {
     const host = document.getElementById('inverter-claims-list'); if (!host) return;
     const query = (document.getElementById('inverter-claim-search')?.value || '').trim().toLocaleLowerCase();
     const labels = { sent: 'ส่งเคลมแล้ว', checking: 'กำลังตรวจสอบ', repairing: 'กำลังซ่อม', replacement: 'รอเปลี่ยนเครื่อง', resolved: 'ดำเนินการเสร็จแล้ว' };
-    const claims = this.inverterClaims.filter(item => [item.model,item.serial_number,item.project_name,item.contact_person,item.tracking_number,item.status,item.result].some(value => String(value || '').toLocaleLowerCase().includes(query)));
-    host.innerHTML = claims.length ? claims.map(item => `<article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-wrap items-start justify-between gap-3"><div><div class="font-bold text-slate-900">${this.escapeHtml(item.model)} <span class="font-mono text-sm text-slate-500">${this.escapeHtml(item.serial_number)}</span></div><div class="mt-1 text-sm text-slate-600">${this.escapeHtml(item.project_name)} · ส่งเคลม ${this.escapeHtml(this.formatThaiDate(item.sent_at))}</div><div class="mt-1 text-sm text-slate-600">ผู้รับเรื่อง: ${this.escapeHtml(item.contact_person)}</div>${item.tracking_number ? `<div class="mt-1 text-sm text-slate-600">เลขพัสดุ: <span class="font-mono font-semibold">${this.escapeHtml(item.tracking_number)}</span></div>` : ''}${item.result ? `<p class="mt-2 whitespace-pre-wrap text-sm text-slate-700">${this.escapeHtml(item.result)}</p>` : ''}</div><div class="flex items-center gap-2"><span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">${labels[item.status] || labels.sent}</span><button onclick="app.editInverterClaim(${Number(item.id)})" class="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">แก้ไข</button><button onclick="app.deleteInverterClaim(${Number(item.id)})" class="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">ลบ</button></div></div></article>`).join('') : '<div class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">ยังไม่มีรายการเคลม</div>';
+    const claims = this.inverterClaims.filter(item => [item.model,item.serial_number,item.project_name,item.contact_person,item.tracking_number,item.courier,item.status,item.result].some(value => String(value || '').toLocaleLowerCase().includes(query)));
+    const courierNames = { flash: 'Flash Express', jt: 'J&T Express', 'thailand-post': 'ไปรษณีย์ไทย' };
+    host.innerHTML = claims.length ? claims.map(item => `<article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-wrap items-start justify-between gap-3"><div><div class="font-bold text-slate-900">${this.escapeHtml(item.model)} <span class="font-mono text-sm text-slate-500">${this.escapeHtml(item.serial_number)}</span></div><div class="mt-1 text-sm text-slate-600">${this.escapeHtml(item.project_name)} · ส่งเคลม ${this.escapeHtml(this.formatThaiDate(item.sent_at))}</div><div class="mt-1 text-sm text-slate-600">ผู้รับเรื่อง: ${this.escapeHtml(item.contact_person)}</div>${item.tracking_number ? `<div class="mt-1 text-sm text-slate-600">${this.escapeHtml(courierNames[item.courier] ? `ขนส่ง: ${courierNames[item.courier]} · ` : '')}เลขพัสดุ: <span class="font-mono font-semibold">${this.escapeHtml(item.tracking_number)}</span></div>` : ''}${item.shipping_proof?.data ? `<div class="mt-1 text-xs text-slate-500">แนบหลักฐาน: ${this.escapeHtml(item.shipping_proof.name || 'ไฟล์แนบ')}</div>` : ''}${item.result ? `<p class="mt-2 whitespace-pre-wrap text-sm text-slate-700">${this.escapeHtml(item.result)}</p>` : ''}</div><div class="flex items-center gap-2"><span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">${labels[item.status] || labels.sent}</span><button onclick="app.openInverterClaimDetails(${Number(item.id)})" class="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">ดูข้อมูล</button><button onclick="app.editInverterClaim(${Number(item.id)})" class="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">แก้ไข</button><button onclick="app.deleteInverterClaim(${Number(item.id)})" class="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">ลบ</button></div></div></article>`).join('') : '<div class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">ยังไม่มีรายการเคลม</div>';
     this.refreshIcons();
+  }
+
+  openInverterClaimDetails(id) {
+    const item = this.inverterClaims.find(row => Number(row.id) === Number(id));
+    const modal = document.getElementById('inverter-claim-detail-modal');
+    const host = document.getElementById('inverter-claim-detail-content');
+    if (!item || !modal || !host) return;
+    const courierNames = { flash: 'Flash Express', jt: 'J&T Express', 'thailand-post': 'ไปรษณีย์ไทย' };
+    const statusLabels = { sent: 'ส่งเคลมแล้ว', checking: 'กำลังตรวจสอบ', repairing: 'กำลังซ่อม', replacement: 'รอเปลี่ยนเครื่อง', resolved: 'ดำเนินการเสร็จแล้ว' };
+    const proof = item.shipping_proof;
+    const proofPreview = proof?.data
+      ? (proof.type === 'application/pdf'
+        ? `<iframe title="หลักฐานการส่ง" src="${proof.data}" class="h-[58vh] min-h-80 w-full rounded-xl border border-slate-200 bg-slate-50"></iframe>`
+        : `<img src="${proof.data}" alt="หลักฐานการส่ง ${this.escapeHtml(proof.name || '')}" class="max-h-[58vh] w-full rounded-xl bg-slate-100 object-contain">`)
+      : '<div class="grid min-h-48 place-items-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-sm text-slate-500">ยังไม่มีไฟล์หลักฐานแนบ</div>';
+    host.innerHTML = `<div class="grid gap-5 md:grid-cols-[minmax(0,1fr)_minmax(320px,1.15fr)]"><div class="space-y-3"><div class="grid gap-3 sm:grid-cols-2"><div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">รุ่นอินเวอร์เตอร์</div><div class="mt-1 font-semibold text-slate-900">${this.escapeHtml(item.model)}</div></div><div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">Serial Number</div><div class="mt-1 break-all font-mono font-semibold text-slate-900">${this.escapeHtml(item.serial_number)}</div></div><div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">โครงการ</div><div class="mt-1 font-semibold text-slate-900">${this.escapeHtml(item.project_name)}</div></div><div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">วันที่ส่งเคลม</div><div class="mt-1 font-semibold text-slate-900">${this.escapeHtml(this.formatThaiDate(item.sent_at))}</div></div><div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">ผู้รับเรื่อง</div><div class="mt-1 font-semibold text-slate-900">${this.escapeHtml(item.contact_person)}</div></div><div class="rounded-xl bg-slate-50 p-3"><div class="text-xs text-slate-500">สถานะเคลม</div><div class="mt-1 font-semibold text-slate-900">${statusLabels[item.status] || statusLabels.sent}</div></div><div class="rounded-xl bg-slate-50 p-3 sm:col-span-2"><div class="text-xs text-slate-500">บริษัทขนส่งและเลขพัสดุ</div><div class="mt-1 break-all font-semibold text-slate-900">${this.escapeHtml(courierNames[item.courier] || 'ไม่ระบุ')} · ${this.escapeHtml(item.tracking_number || 'ยังไม่มีเลขพัสดุ')}</div></div></div>${item.result ? `<div class="rounded-xl border border-slate-200 p-3"><div class="text-xs font-semibold text-slate-500">ผลการเคลม / หมายเหตุ</div><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">${this.escapeHtml(item.result)}</p></div>` : ''}</div><div class="space-y-2"><div class="flex items-center justify-between gap-2"><h4 class="font-bold text-slate-900">หลักฐานการส่ง</h4><span class="truncate text-xs text-slate-500">${this.escapeHtml(proof?.name || '')}</span></div>${proof?.type === 'application/pdf' && proof.data ? `<a href="${proof.data}" download="${this.escapeHtml(proof.name || 'shipping-proof.pdf')}" class="inline-flex rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">ดาวน์โหลด PDF</a>` : ''}${proofPreview}</div></div>`;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  closeInverterClaimDetails() {
+    const modal = document.getElementById('inverter-claim-detail-modal');
+    modal?.classList.add('hidden');
+    modal?.classList.remove('flex');
   }
 
   newInverterClaim() {
@@ -268,13 +293,36 @@ class SolarTrackingApp {
     document.getElementById('inverter-claim-id').value = '';
     document.getElementById('inverter-claim-date').value = new Date().toISOString().slice(0,10);
     document.getElementById('inverter-claim-status').value = 'sent';
+    document.getElementById('inverter-claim-proof-remove').checked = false;
+    this.renderInverterClaimProofPreview(null);
     setTimeout(() => document.getElementById('inverter-claim-model')?.focus(), 0);
   }
 
   editInverterClaim(id) {
     const item = this.inverterClaims.find(row => Number(row.id) === Number(id)); if (!item) return;
     this.newInverterClaim();
-    for (const [field,key] of [['id','id'],['model','model'],['serial','serial_number'],['project','project_name'],['date','sent_at'],['contact','contact_person'],['tracking','tracking_number'],['status','status'],['result','result']]) document.getElementById(`inverter-claim-${field}`).value = item[key] || '';
+    for (const [field,key] of [['id','id'],['model','model'],['serial','serial_number'],['project','project_name'],['date','sent_at'],['contact','contact_person'],['tracking','tracking_number'],['courier','courier'],['status','status'],['result','result']]) document.getElementById(`inverter-claim-${field}`).value = item[key] || '';
+    this.renderInverterClaimProofPreview(item.shipping_proof);
+  }
+
+  renderInverterClaimProofPreview(proof) {
+    const host = document.getElementById('inverter-claim-proof-preview');
+    if (!host) return;
+    if (proof === undefined) {
+      const id = document.getElementById('inverter-claim-id')?.value;
+      proof = this.inverterClaims.find(item => String(item.id) === id)?.shipping_proof || null;
+    }
+    const file = document.getElementById('inverter-claim-proof')?.files?.[0];
+    const remove = document.getElementById('inverter-claim-proof-remove')?.checked;
+    if (file) host.innerHTML = `<span class="text-slate-600">ไฟล์ใหม่: ${this.escapeHtml(file.name)}</span>`;
+    else if (proof?.data && remove) host.innerHTML = '<span class="text-rose-700">เลือกให้ลบไฟล์เดิมแล้ว</span>';
+    else if (proof?.data) host.innerHTML = `<span class="text-slate-600">แนบอยู่: ${this.escapeHtml(proof.name || 'ไฟล์แนบ')}</span> <button type="button" onclick="app.clearInverterClaimProof()" class="font-semibold text-rose-700 underline">ลบไฟล์</button>`;
+    else host.textContent = '';
+  }
+
+  clearInverterClaimProof() {
+    document.getElementById('inverter-claim-proof-remove').checked = true;
+    this.renderInverterClaimProofPreview(this.inverterClaims.find(item => String(item.id) === document.getElementById('inverter-claim-id').value)?.shipping_proof);
   }
 
   closeInverterClaimForm() { document.getElementById('inverter-claim-modal')?.classList.add('hidden'); }
@@ -282,8 +330,15 @@ class SolarTrackingApp {
   async saveInverterClaim(event) {
     event.preventDefault();
     const id = document.getElementById('inverter-claim-id').value;
-    const body = { model: document.getElementById('inverter-claim-model').value, serial_number: document.getElementById('inverter-claim-serial').value, project_name: document.getElementById('inverter-claim-project').value, sent_at: document.getElementById('inverter-claim-date').value, contact_person: document.getElementById('inverter-claim-contact').value, tracking_number: document.getElementById('inverter-claim-tracking').value, status: document.getElementById('inverter-claim-status').value, result: document.getElementById('inverter-claim-result').value };
-    try { await this.requestJson(id ? `/api/inverter-claims/${encodeURIComponent(id)}` : '/api/inverter-claims', { method: id ? 'PUT' : 'POST', body }); this.closeInverterClaimForm(); await this.loadInverterClaims(); this.showToast('บันทึกรายการเคลมแล้ว', 'success'); }
+    const file = document.getElementById('inverter-claim-proof').files?.[0];
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+    if (file && (!allowedTypes.includes(file.type) || file.size > 1024 * 1024)) return this.showToast('แนบได้เฉพาะ JPG, PNG, WebP หรือ PDF ขนาดไม่เกิน 1 MB', 'error');
+    try {
+      const previousProof = this.inverterClaims.find(item => String(item.id) === id)?.shipping_proof || null;
+      const shipping_proof = file ? { name: file.name, type: file.type, data: await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('อ่านไฟล์แนบไม่สำเร็จ')); reader.readAsDataURL(file); }) } : (document.getElementById('inverter-claim-proof-remove').checked ? null : previousProof);
+      const body = { model: document.getElementById('inverter-claim-model').value, serial_number: document.getElementById('inverter-claim-serial').value, project_name: document.getElementById('inverter-claim-project').value, sent_at: document.getElementById('inverter-claim-date').value, contact_person: document.getElementById('inverter-claim-contact').value, tracking_number: document.getElementById('inverter-claim-tracking').value, courier: document.getElementById('inverter-claim-courier').value, shipping_proof, status: document.getElementById('inverter-claim-status').value, result: document.getElementById('inverter-claim-result').value };
+      await this.requestJson(id ? `/api/inverter-claims/${encodeURIComponent(id)}` : '/api/inverter-claims', { method: id ? 'PUT' : 'POST', body }); this.closeInverterClaimForm(); await this.loadInverterClaims(); this.showToast('บันทึกรายการเคลมแล้ว', 'success');
+    }
     catch (error) { this.showToast(`บันทึกไม่สำเร็จ: ${error.message}`, 'error'); }
   }
 
@@ -4091,13 +4146,13 @@ class SolarTrackingApp {
 }
 
 let app;
-window.addEventListener('DOMContentLoaded', async () => {
+async function initializeSolarApp() {
   const viewFragments = [
     { mountId: 'database-view-mount', file: 'database-view.html', viewId: 'view-database', label: 'ตารางข้อมูล' },
     { mountId: 'dongle-view-mount', file: 'dongle-view.html', viewId: 'view-dongle', label: 'สต๊อกดองเกิ้ล' },
     { mountId: 'ct-view-mount', file: 'ct-view.html', viewId: 'view-ct', label: 'จัดการ CT' },
     { mountId: 'equipment-view-mount', file: 'equipment-view.html', viewId: 'view-equipment', label: 'ทะเบียนเครื่องมือช่าง' },
-    { mountId: 'inverter-claims-view-mount', file: 'inverter-claims-view.html', viewId: 'view-inverter-claims', label: 'ติดตามอินเวอร์เตอร์ส่งเคลม' }
+    { mountId: 'inverter-claims-view-mount', file: 'inverter-claims-view.html?v=claim-details-1', viewId: 'view-inverter-claims', label: 'ติดตามอินเวอร์เตอร์ส่งเคลม' }
   ];
   await Promise.all(viewFragments.map(async fragment => {
     const mount = document.getElementById(fragment.mountId);
@@ -4113,4 +4168,10 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
   }));
   app = new SolarTrackingApp();
-});
+  document.documentElement.classList.remove('app-initializing');
+}
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', initializeSolarApp, { once: true });
+} else {
+  initializeSolarApp();
+}

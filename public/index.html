@@ -14,21 +14,40 @@
   <script>
     if (window.location.protocol === 'file:') {
       document.documentElement.classList.add('file-open');
+    } else {
+      document.documentElement.classList.add('app-initializing');
     }
   </script>
 
   <!-- Tailwind CSS (compiled) -->
   <link rel="stylesheet" href="tailwind.css">
 
-  <!-- Load browser libraries only when served by the application server. -->
+  <!-- Load browser libraries in order without document.write. -->
   <script>
+    window.loadSolarScripts = function (sources) {
+      return sources.reduce((queue, source) => queue.then(() => new Promise(resolve => {
+        const script = document.createElement('script');
+        script.src = source;
+        script.async = false;
+        script.onload = resolve;
+        script.onerror = () => { console.warn(`Could not load optional script: ${source}`); resolve(); };
+        document.head.appendChild(script);
+      })), Promise.resolve());
+    };
+    window.solarLibrariesReady = window.location.protocol === 'file:'
+      ? Promise.resolve()
+      : window.loadSolarScripts(['/vendor/lucide.js?v=3']);
     if (window.location.protocol !== 'file:') {
-      document.write('<script src="/vendor/lucide.js?v=3"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>');
+      const qrScript = document.createElement('script');
+      qrScript.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+      qrScript.async = true;
+      qrScript.onerror = () => console.warn('Could not load optional QR code script.');
+      document.head.appendChild(qrScript);
     }
   </script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=qr-tool-view-1">
+  <link rel="stylesheet" href="styles.css?v=desktop-layout-2">
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans min-h-screen antialiased flex flex-col">
   <div id="file-open-notice" style="display:none;padding:18px;margin:18px;border:1px solid #f59e0b;border-radius:12px;background:#fffbeb;color:#78350f;font-family:Tahoma,Arial,sans-serif;line-height:1.6">
@@ -1382,7 +1401,7 @@
   <!-- Frontend Logic -->
   <script>
     if (window.location.protocol !== 'file:') {
-      document.write('<script src="settings.js"><\/script><script src="app.js?v=qr-tool-view-2"><\/script><script src="equipment.js?v=qr-tool-view-1"><\/script>');
+      window.solarLibrariesReady.then(() => window.loadSolarScripts(['settings.js', 'app.js?v=claim-details-6', 'equipment.js?v=qr-tool-view-1']));
     }
   </script>
 </body>

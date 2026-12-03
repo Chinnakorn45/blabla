@@ -13,12 +13,22 @@
       <label class="text-sm font-semibold">โครงการ<select id="inverter-claim-project" required class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal"><option value="">เลือกโครงการ</option></select></label>
       <label class="text-sm font-semibold">วันที่ส่งเคลม<input id="inverter-claim-date" type="date" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></label>
       <label class="text-sm font-semibold">ผู้รับเรื่อง<input id="inverter-claim-contact" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></label>
+      <label class="text-sm font-semibold">บริษัทขนส่ง<select id="inverter-claim-courier" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal"><option value="">เลือกบริษัทขนส่ง</option><option value="flash">Flash Express</option><option value="jt">J&amp;T Express</option><option value="thailand-post">ไปรษณีย์ไทย</option></select></label>
       <label class="text-sm font-semibold">เลขพัสดุ<input id="inverter-claim-tracking" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono font-normal" placeholder="กรอกเมื่อมีเลขพัสดุ"></label>
+      <label class="text-sm font-semibold">หลักฐานการส่ง<input id="inverter-claim-proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onchange="app.renderInverterClaimProofPreview()" class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"><span class="mt-1 block text-xs font-normal text-slate-500">แนบรูปหรือ PDF ขนาดไม่เกิน 1 MB</span></label>
+      <div id="inverter-claim-proof-preview" class="self-end text-sm"></div>
+      <input id="inverter-claim-proof-remove" type="checkbox" class="hidden">
       <label class="text-sm font-semibold">สถานะ<select id="inverter-claim-status" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal"><option value="sent">ส่งเคลมแล้ว</option><option value="checking">กำลังตรวจสอบ</option><option value="repairing">กำลังซ่อม</option><option value="replacement">รอเปลี่ยนเครื่อง</option><option value="resolved">ดำเนินการเสร็จแล้ว</option></select></label>
     </div>
     <label class="block text-sm font-semibold">ผลการเคลม / หมายเหตุ<textarea id="inverter-claim-result" rows="2" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></textarea></label>
     <div class="flex justify-end gap-2"><button type="button" onclick="app.closeInverterClaimForm()" class="rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold">ยกเลิก</button><button class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-bold text-slate-950">บันทึก</button></div>
   </form>
+  </div>
+  <div id="inverter-claim-detail-modal" class="app-modal-backdrop hidden" onclick="if(event.target===this) app.closeInverterClaimDetails()">
+    <section class="app-modal-card app-modal-card-wide" role="dialog" aria-modal="true" aria-labelledby="inverter-claim-detail-title">
+      <div class="app-modal-heading"><div><div class="text-xs font-semibold uppercase tracking-wider text-blue-600">Warranty Service</div><h3 id="inverter-claim-detail-title" class="mt-1">รายละเอียดการส่งเคลม</h3></div><button type="button" onclick="app.closeInverterClaimDetails()" aria-label="ปิดหน้าต่าง" class="app-modal-close">&times;</button></div>
+      <div id="inverter-claim-detail-content"></div>
+    </section>
   </div>
   <input id="inverter-claim-search" oninput="app.renderInverterClaims()" placeholder="ค้นหารุ่น, Serial Number หรือโครงการ..." class="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm">
   <div id="inverter-claims-list" class="space-y-3"></div>

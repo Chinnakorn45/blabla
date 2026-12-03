@@ -396,6 +396,15 @@ function equipmentError(message) {
   return error;
 }
 
+function normalizeShippingProof(proof) {
+  if (proof == null) return null;
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (!proof || typeof proof !== 'object' || !allowedTypes.includes(proof.type) || typeof proof.data !== 'string' || !proof.data.startsWith(`data:${proof.type};base64,`) || proof.data.length > 1400000) {
+    throw equipmentError('ไฟล์หลักฐานไม่ถูกต้องหรือมีขนาดเกิน 1 MB');
+  }
+  return { name: String(proof.name || 'shipping-proof').slice(0, 200), type: proof.type, data: proof.data };
+}
+
 function dongleError(message, status = 400) {
   const error = new Error(message);
   error.status = status;
@@ -848,12 +857,20 @@ class DataStore {
   }
 
   async saveInverterClaim(payload, id = null) {
-    const fields = ['model','serial_number','project_name','sent_at','contact_person','status','result'];
+    const fields = ['model','serial_number','project_name','sent_at','contact_person','status','result','tracking_number','courier'];
     const claim = Object.fromEntries(fields.map(key => [key, String(payload?.[key] || '').trim()]));
+    claim.shipping_proof = normalizeShippingProof(payload?.shipping_proof);
     if (fields.slice(0,5).some(key => !claim[key])) throw equipmentError('กรุณากรอกข้อมูลให้ครบ');
     if (!['sent','checking','repairing','replacement','resolved'].includes(claim.status)) claim.status = 'sent';
+    if (claim.courier && !['flash','jt','thailand-post'].includes(claim.courier)) throw equipmentError('บริษัทขนส่งไม่ถูกต้อง');
     const memory = await this.load();
-    if (id) { const item = memory.inverterClaims.find(row => Number(row.id) === Number(id)); if (!item) throw equipmentError('ไม่พบรายการเคลม'); Object.assign(item, claim, { updated_at: new Date().toISOString() }); await this.save(); return { success: true, claim: item }; }
+    if (id) {
+      const item = memory.inverterClaims.find(row => Number(row.id) === Number(id));
+      if (!item) throw equipmentError('ไม่พบรายการเคลม');
+      Object.assign(item, claim, { updated_at: new Date().toISOString() });
+      await this.save();
+      return { success: true, claim: item };
+    }
     const item = { id: Date.now(), ...claim, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }; memory.inverterClaims.unshift(item); await this.save(); return { success: true, claim: item };
   }
 

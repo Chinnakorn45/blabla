@@ -1,5 +1,36 @@
 /* Solar Panel Tracking System - Blue & White Theme */
 
+/* Give desktop screens more room while keeping the compact mobile layout. */
+@media (min-width: 1024px) {
+  .page-header-dark > .max-w-5xl {
+    width: min(96%, 1800px);
+    max-width: 1800px;
+  }
+
+  body > main {
+    width: min(96%, 1800px);
+    max-width: 1800px;
+    padding: 28px 32px 40px;
+  }
+
+  body > main .view-panel {
+    font-size: 15px;
+  }
+}
+
+@media (min-width: 1440px) {
+  .page-header-dark > .max-w-5xl {
+    width: min(94%, 1920px);
+    max-width: 1920px;
+  }
+
+  body > main {
+    width: min(94%, 1920px);
+    max-width: 1920px;
+    padding: 32px 40px 48px;
+  }
+}
+
 /* Touch active effects for mobile */
 .touch-press {
   -webkit-tap-highlight-color: transparent;
@@ -24,6 +55,24 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
   background-color: #f0f4f8;
   color: #1e293b;
+}
+
+html.app-initializing body {
+  pointer-events: none;
+}
+
+html.app-initializing::after {
+  content: "กำลังเตรียมระบบ...";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 15px;
+  font-weight: 600;
+  pointer-events: auto;
 }
 
 /* Smooth transitions */
