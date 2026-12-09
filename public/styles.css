@@ -1209,3 +1209,225 @@ body.qr-tool-mode #tool-detail-modal > section {
 body.qr-tool-mode #tool-detail-modal > section > div:first-child > button {
   display: none;
 }
+
+/* Shared layout safeguards and responsive polish for every view. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  min-width: 320px;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+main,
+main > *,
+.view-panel,
+.view-panel > *,
+.view-panel section,
+.view-panel article,
+.view-panel form,
+.view-panel label {
+  min-width: 0;
+}
+
+main {
+  width: min(100%, 1920px);
+}
+
+.view-panel h1,
+.view-panel h2,
+.view-panel h3,
+.view-panel p,
+.view-panel label,
+.view-panel td,
+.view-panel th {
+  overflow-wrap: anywhere;
+}
+
+.view-panel button,
+.view-panel a {
+  max-width: 100%;
+}
+
+/* Keep wide data readable without allowing it to push the whole page wider. */
+.view-panel table {
+  max-width: 100%;
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+.view-panel > table,
+.view-panel section > table,
+.view-panel div > table {
+  display: block;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.view-panel th {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.view-panel td {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.view-panel td:has(code),
+.view-panel td:has(.font-mono) {
+  overflow-wrap: anywhere;
+}
+
+.view-panel [class*="overflow-x-auto"] {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.view-panel input:not([type="checkbox"]):not([type="radio"]),
+.view-panel select,
+.view-panel textarea {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.app-modal-backdrop,
+.action-confirm-backdrop {
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.app-modal-card,
+.action-confirm-dialog {
+  max-width: min(100%, 920px);
+}
+
+.app-modal-card {
+  max-height: min(92dvh, 900px);
+  overscroll-behavior: contain;
+}
+
+#toast-container {
+  width: min(100%, 380px);
+}
+
+@media (min-width: 768px) {
+  .page-header-dark {
+    backdrop-filter: saturate(140%);
+  }
+
+  .view-panel [class~="rounded-2xl"][class~="bg-white"] {
+    transition: box-shadow 180ms ease, border-color 180ms ease;
+  }
+}
+
+@media (max-width: 767px) {
+  html {
+    scroll-padding-top: 1rem;
+  }
+
+  body > main {
+    padding-top: 16px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .view-panel {
+    gap: 1rem;
+  }
+
+  .view-panel > .flex.flex-wrap.items-center.justify-between,
+  .view-panel > header.flex.flex-wrap {
+    align-items: flex-start;
+    padding: 16px;
+  }
+
+  .view-panel [class*="grid-cols-2"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .view-panel [class*="grid-cols-3"],
+  .view-panel [class*="grid-cols-4"],
+  .view-panel [class*="grid-cols-5"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .view-panel [class*="min-w-["] {
+    min-width: 0;
+  }
+
+  .app-modal-backdrop,
+  .action-confirm-backdrop {
+    align-items: flex-end;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .app-modal-card {
+    max-height: 94dvh;
+    border-radius: 20px 20px 14px 14px;
+  }
+
+  .action-confirm-dialog {
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 420px) {
+  body > main {
+    padding-right: 10px !important;
+    padding-left: 10px !important;
+  }
+
+  .page-header-dark > .max-w-5xl {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .view-panel [class*="grid-cols-2"] {
+    gap: 8px;
+  }
+
+  .view-panel [class*="p-5"] {
+    padding: 14px;
+  }
+
+  .view-panel [class*="p-4"] {
+    padding: 12px;
+  }
+
+  .action-confirm-actions {
+    flex-direction: column-reverse;
+  }
+}
+
+@media (hover: none) {
+  .view-panel [class~="cursor-pointer"]:hover,
+  .dashboard-action-warehouse:hover,
+  .dashboard-action-field:hover,
+  .dashboard-action-equipment:hover,
+  .dashboard-action-claims:hover,
+  .dashboard-action-ct:hover {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
