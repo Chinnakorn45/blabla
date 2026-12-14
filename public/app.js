@@ -25,7 +25,8 @@ class SolarTrackingApp {
     this.filters = {
       search: '',
       project: 'all',
-      status: 'all'
+      status: 'all',
+      model: 'all'
     };
     this.dashboardPage = 1;
     this.dashboardPageSize = 10;
@@ -82,6 +83,7 @@ class SolarTrackingApp {
       return;
     }
     await this.loadProjects();
+    await this.loadPanelModels();
     await this.loadDashboardData();
     this.refreshIcons();
   }
@@ -999,6 +1001,7 @@ class SolarTrackingApp {
         }
         if (this.filters.project !== 'all') all = all.filter(panel => panel.project_name === this.filters.project);
         if (this.filters.status !== 'all') all = all.filter(panel => panel.status === this.filters.status);
+        if (this.filters.model !== 'all') all = all.filter(panel => (panel.brand_model || '').trim() === this.filters.model);
         all.sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
         const total = all.length;
         const offset = (this.dashboardPage - 1) * this.dashboardPageSize;
@@ -1200,11 +1203,33 @@ class SolarTrackingApp {
     this.filters.search = document.getElementById('filter-search').value.trim();
     this.filters.project = document.getElementById('filter-project').value;
     this.filters.status = document.getElementById('filter-status').value;
+    this.filters.model = document.getElementById('filter-model').value;
     this.dashboardPage = 1;
     this.loadDashboardData();
   }
 
   // ---------------- Project Dropdown & Management ----------------
+
+  async loadPanelModels() {
+    const select = document.getElementById('filter-model');
+    if (!select) return;
+    try {
+      let panels;
+      if (this.isMockMode) panels = this.getMockPanels();
+      else {
+        const result = await this.requestJson('/api/panels?limit=50000');
+        panels = result.data || [];
+      }
+      const current = select.value;
+      const models = [...new Set(panels.map(panel => String(panel.brand_model || '').trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'th'));
+      select.innerHTML = '<option value="all">ทุกรุ่นแผง</option>' + models
+        .map(model => `<option value="${this.escapeHtml(model)}">${this.escapeHtml(model)}</option>`).join('');
+      if (models.includes(current)) select.value = current;
+    } catch (error) {
+      console.warn('Failed loading panel models:', error);
+    }
+  }
 
   async loadProjects() {
     let projects = [];
@@ -1988,33 +2013,49 @@ class SolarTrackingApp {
 
   // ---------------- Export CSV ----------------
 
-  exportCsv() {
-    if (this.isMockMode) {
-      const data = this.getMockPanels();
+  async exportCsv() {
+    try {
+      let data;
+      if (this.isMockMode) {
+        data = this.getMockPanels();
+        if (this.filters.search) {
+          const query = this.filters.search.toLowerCase();
+          data = data.filter(panel => [panel.serial_number, panel.project_name, panel.inverter, panel.string_name, panel.technician_name]
+            .some(value => String(value || '').toLowerCase().includes(query)));
+        }
+        if (this.filters.project !== 'all') data = data.filter(panel => panel.project_name === this.filters.project);
+        if (this.filters.status !== 'all') data = data.filter(panel => panel.status === this.filters.status);
+        if (this.filters.model !== 'all') data = data.filter(panel => (panel.brand_model || '').trim() === this.filters.model);
+      } else {
+        const query = new URLSearchParams({ ...this.filters, limit: '50000', offset: '0' });
+        const result = await this.requestJson(`/api/panels?${query.toString()}`);
+        data = result.data || [];
+      }
       const headers = ['Serial Number', 'Project', 'Inverter', 'String', 'Index', 'Brand', 'Wattage', 'Status', 'Technician', 'Notes'];
+      const csvCell = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
       const rows = data.map(p => [
-        `"${p.serial_number}"`,
-        `"${p.project_name}"`,
-        `"${p.inverter || ''}"`,
-        `"${p.string_name || ''}"`,
+        csvCell(p.serial_number),
+        csvCell(p.project_name),
+        csvCell(p.inverter),
+        csvCell(p.string_name),
         p.panel_index,
-        `"${p.brand_model || ''}"`,
+        csvCell(p.brand_model),
         p.wattage,
-        `"${p.status}"`,
-        `"${p.technician_name || ''}"`,
-        `"${(p.notes || '').replace(/"/g, '""')}"`
+        csvCell(this.translateStatus(p.status)),
+        csvCell(p.technician_name),
+        csvCell(p.notes)
       ].join(','));
       const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `solar_panels_local_${Date.now()}.csv`;
+      a.download = `solar_panels_filtered_${Date.now()}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      this.showToast('ดาวน์โหลด CSV จาก Local DB สำเร็จ', 'success');
-    } else {
-      window.location.href = '/api/export/csv';
+      this.showToast(`ส่งออก Excel สำเร็จ (${data.length.toLocaleString()} รายการ)`, 'success');
+    } catch (error) {
+      this.showToast(`ส่งออก Excel ไม่สำเร็จ: ${error.message}`, 'error');
     }
   }
 

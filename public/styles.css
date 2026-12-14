@@ -1298,6 +1298,34 @@ main {
   scrollbar-width: thin;
 }
 
+.view-panel .dashboard-records-table table {
+  display: table;
+  width: 100%;
+  min-width: 900px;
+  max-width: none;
+  table-layout: fixed;
+}
+
+/* Let card grids respond to their available width, including mobile webviews
+   whose CSS viewport can differ from the physical screen width. */
+.dashboard-actions-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+
+.db-projects-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.db-projects-grid > * {
+  min-width: 0;
+}
+
+.dashboard-actions-grid > button p {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
 .view-panel input:not([type="checkbox"]):not([type="radio"]),
 .view-panel select,
 .view-panel textarea {

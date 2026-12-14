@@ -342,7 +342,7 @@ function getThaiDateBoundary(date, nextDay = false) {
 }
 
 function getPanels(filters = {}) {
-  const { search, project, status, received_from, received_to, moved_from, moved_to, limit = 50, offset = 0 } = filters;
+  const { search, project, status, model, received_from, received_to, moved_from, moved_to, limit = 50, offset = 0 } = filters;
   const receivedStart = getThaiDateBoundary(received_from);
   const receivedEnd = getThaiDateBoundary(received_to, true);
   const movedStart = getThaiDateBoundary(moved_from);
@@ -366,6 +366,7 @@ function getPanels(filters = {}) {
     if (status && status !== 'all') {
       result = result.filter(p => p.status === status);
     }
+    if (model && model !== 'all') result = result.filter(p => (p.brand_model || '').trim() === model);
     const withinRange = (value, start, end) => {
       if (!start && !end) return true;
       if (!value) return false;
@@ -397,6 +398,10 @@ function getPanels(filters = {}) {
     if (status && status !== 'all') {
       whereClause.push(`status = ?`);
       params.push(status);
+    }
+    if (model && model !== 'all') {
+      whereClause.push(`brand_model = ?`);
+      params.push(model);
     }
     if (receivedStart) {
       whereClause.push(`created_at >= ?`);

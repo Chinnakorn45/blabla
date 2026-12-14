@@ -47,7 +47,7 @@
   </script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=desktop-layout-2">
+  <link rel="stylesheet" href="styles.css?v=mobile-cards-1">
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans min-h-screen antialiased flex flex-col">
   <div id="file-open-notice" style="display:none;padding:18px;margin:18px;border:1px solid #f59e0b;border-radius:12px;background:#fffbeb;color:#78350f;font-family:Tahoma,Arial,sans-serif;line-height:1.6">
@@ -121,7 +121,7 @@
     <div id="view-dashboard" class="view-panel space-y-5 w-full block">
 
       <!-- Field Quick Actions (Big Thumb-friendly Buttons) -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 w-full">
+      <div class="dashboard-actions-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 w-full">
         <button onclick="app.startManualEntryMode('warehouse')" class="dashboard-action-warehouse touch-press w-full bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white p-4 sm:p-5 rounded-2xl shadow-md flex items-center space-x-3.5 transition text-left">
           <div class="w-12 h-12 p-2.5 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
             <i data-lucide="package-plus" class="w-6 h-6 text-white"></i>
@@ -255,7 +255,7 @@
         </div>
 
         <!-- Search & Filter Controls -->
-        <div class="p-3.5 sm:p-4 bg-slate-50/70 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div class="p-3.5 sm:p-4 bg-slate-50/70 border-b border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div class="relative">
             <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
             <input type="text" id="filter-search" oninput="app.handleFilterChange()" placeholder="ค้นหา Serial, Inverter, ช่าง..." class="w-full text-xs pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
@@ -263,6 +263,11 @@
           <div>
             <select id="filter-project" onchange="app.handleFilterChange()" class="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
               <option value="all">ทุกโครงการ</option>
+            </select>
+          </div>
+          <div>
+            <select id="filter-model" onchange="app.handleFilterChange()" class="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <option value="all">ทุกรุ่นแผง</option>
             </select>
           </div>
           <div>
@@ -282,7 +287,7 @@
         </div>
 
         <!-- Desktop Table View (Visible on tablet/desktop) -->
-        <div class="hidden sm:block overflow-x-auto w-full">
+        <div class="dashboard-records-table hidden sm:block overflow-x-auto w-full">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-100/70 text-slate-600 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
               <tr>
