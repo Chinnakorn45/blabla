@@ -124,6 +124,7 @@ async function handleApi(request, env, url) {
       search: url.searchParams.get('search') || '',
       project: url.searchParams.get('project') || 'all',
       status: url.searchParams.get('status') || 'all',
+      model: url.searchParams.get('model') || 'all',
       received_from: url.searchParams.get('received_from') || '',
       received_to: url.searchParams.get('received_to') || '',
       moved_from: url.searchParams.get('moved_from') || '',
@@ -580,7 +581,7 @@ class DataStore {
   }
 
   async getPanels(filters = {}) {
-    const { search, project, status, received_from, received_to, moved_from, moved_to, limit = 50, offset = 0 } = filters;
+    const { search, project, status, model, received_from, received_to, moved_from, moved_to, limit = 50, offset = 0 } = filters;
     const { panels } = await this.load();
     let result = [...panels];
     if (search) {
@@ -595,6 +596,7 @@ class DataStore {
     }
     if (project && project !== 'all') result = result.filter((p) => p.project_name === project);
     if (status && status !== 'all') result = result.filter((p) => p.status === status);
+    if (model && model !== 'all') result = result.filter((p) => String(p.brand_model || '').trim() === model);
     if (received_from) result = result.filter(p => bangkokDateKey(p.created_at) >= received_from);
     if (received_to) result = result.filter(p => bangkokDateKey(p.created_at) <= received_to);
     const movementDate = p => p.moved_at || (p.status !== 'warehouse' ? p.updated_at : '');
