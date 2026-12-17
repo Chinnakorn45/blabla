@@ -34,6 +34,8 @@ let memoryStore = {
   equipmentCatalog: [],
   equipmentIssues: [],
   inverterClaims: [],
+  batteryClaims: [],
+  deviceInventory: [],
   toolAssets: [],
   toolEvents: [],
   dongles: [],
@@ -72,6 +74,8 @@ function useJsonFallback() {
       memoryStore.equipmentCatalog ||= [];
       memoryStore.equipmentIssues ||= [];
       memoryStore.inverterClaims ||= [];
+      memoryStore.batteryClaims ||= [];
+      memoryStore.deviceInventory ||= [];
       memoryStore.toolAssets ||= [];
       memoryStore.toolEvents ||= [];
       memoryStore.dongles ||= [];
@@ -80,11 +84,11 @@ function useJsonFallback() {
       saveJsonStore();
     } catch (err) {
       console.error('Failed reading existing JSON file, initializing new store:', err);
-      memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], toolAssets: [], toolEvents: [], dongles: [], cts: [], settings: null };
+      memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], batteryClaims: [], deviceInventory: [], toolAssets: [], toolEvents: [], dongles: [], cts: [], settings: null };
       saveJsonStore();
     }
   } else {
-    memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], toolAssets: [], toolEvents: [], dongles: [], cts: [], settings: null };
+    memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], batteryClaims: [], deviceInventory: [], toolAssets: [], toolEvents: [], dongles: [], cts: [], settings: null };
     saveJsonStore();
   }
 }
@@ -238,6 +242,37 @@ function setupTables() {
         )
       `);
 
+      db.run(`CREATE TABLE IF NOT EXISTS device_inventory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        asset_type TEXT NOT NULL CHECK (asset_type IN ('inverter', 'battery')),
+        serial_number TEXT NOT NULL COLLATE NOCASE,
+        model TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'warehouse',
+        project_name TEXT,
+        responsible TEXT,
+        issued_at TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(asset_type, serial_number)
+      )`);
+
+      db.run(`CREATE TABLE IF NOT EXISTS battery_claims (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        inventory_id INTEGER REFERENCES device_inventory(id) ON DELETE SET NULL,
+        model TEXT NOT NULL,
+        serial_number TEXT NOT NULL,
+        project_name TEXT NOT NULL,
+        sent_at TEXT NOT NULL,
+        contact_person TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'sent',
+        result TEXT DEFAULT '',
+        tracking_number TEXT DEFAULT '',
+        courier TEXT DEFAULT '',
+        shipping_proof TEXT DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`);
+
       db.run(`
         CREATE TABLE IF NOT EXISTS app_settings (
           key TEXT PRIMARY KEY,
@@ -255,6 +290,8 @@ function setupTables() {
           memoryStore.toolEvents ||= [];
           memoryStore.dongles ||= [];
           memoryStore.cts ||= [];
+          memoryStore.deviceInventory ||= [];
+          memoryStore.batteryClaims ||= [];
           saveJsonStore();
           resolve();
           return;
@@ -262,7 +299,7 @@ function setupTables() {
         const ensureClaimColumns = next => db.all('PRAGMA table_info(inverter_claims)', (claimPragmaErr, claimColumns) => {
           if (claimPragmaErr) return reject(claimPragmaErr);
           const existing = new Set(claimColumns.map(column => column.name));
-          const missing = [['tracking_number', "TEXT DEFAULT ''"], ['courier', "TEXT DEFAULT ''"], ['shipping_proof', "TEXT DEFAULT ''"]].filter(([name]) => !existing.has(name));
+          const missing = [['tracking_number', "TEXT DEFAULT ''"], ['courier', "TEXT DEFAULT ''"], ['shipping_proof', "TEXT DEFAULT ''"], ['inventory_id', 'INTEGER']].filter(([name]) => !existing.has(name));
           const addNext = index => {
             if (index >= missing.length) return next();
             const [name, definition] = missing[index];
@@ -355,6 +392,7 @@ function getPanels(filters = {}) {
       result = result.filter(p =>
         (p.serial_number && p.serial_number.toLowerCase().includes(q)) ||
         (p.project_name && p.project_name.toLowerCase().includes(q)) ||
+        (p.brand_model && p.brand_model.toLowerCase().includes(q)) ||
         (p.inverter && p.inverter.toLowerCase().includes(q)) ||
         (p.string_name && p.string_name.toLowerCase().includes(q)) ||
         (p.technician_name && p.technician_name.toLowerCase().includes(q))
@@ -387,9 +425,9 @@ function getPanels(filters = {}) {
     let params = [];
 
     if (search) {
-      whereClause.push(`(serial_number LIKE ? OR project_name LIKE ? OR inverter LIKE ? OR string_name LIKE ? OR technician_name LIKE ?)`);
+      whereClause.push(`(serial_number LIKE ? OR project_name LIKE ? OR brand_model LIKE ? OR inverter LIKE ? OR string_name LIKE ? OR technician_name LIKE ?)`);
       const q = `%${search}%`;
-      params.push(q, q, q, q, q);
+      params.push(q, q, q, q, q, q);
     }
     if (project && project !== 'all') {
       whereClause.push(`project_name = ?`);
@@ -1228,9 +1266,13 @@ function getInverterClaims() {
   if (useJsonStore) return Promise.resolve([...(memoryStore.inverterClaims || [])].map(normalizeInverterClaim).sort((a, b) => String(b.sent_at).localeCompare(String(a.sent_at))));
   return new Promise((resolve, reject) => db.all('SELECT * FROM inverter_claims ORDER BY sent_at DESC, id DESC', (err, rows) => err ? reject(err) : resolve((rows || []).map(normalizeInverterClaim))));
 }
-function saveInverterClaim(payload, id = null) {
+async function saveInverterClaim(payload, id = null) {
   const fields = ['model', 'serial_number', 'project_name', 'sent_at', 'contact_person', 'status', 'result', 'tracking_number', 'courier'];
-  const claim = Object.fromEntries(fields.map(key => [key, String(payload?.[key] || '').trim()]));
+  const inventoryId = payload?.inventory_id ? Number(payload.inventory_id) : null;
+  const linked = inventoryId ? (await getDeviceInventory('inverter')).find(item => Number(item.id) === inventoryId) : null;
+  if (inventoryId && !linked) throw equipmentError('ไม่พบอินเวอร์เตอร์ในสต๊อกที่เลือก');
+  const claim = Object.fromEntries(fields.map(key => [key, String((key === 'model' ? linked?.model : key === 'serial_number' ? linked?.serial_number : payload?.[key]) || '').trim()]));
+  claim.inventory_id = inventoryId;
   const proof = normalizeShippingProof(payload?.shipping_proof);
   if (fields.slice(0, 5).some(key => !claim[key])) return Promise.reject(equipmentError('กรุณากรอกข้อมูลรุ่น, Serial Number, โครงการ, วันที่ส่งเคลม และผู้รับเรื่องให้ครบ'));
   if (!['sent', 'checking', 'repairing', 'replacement', 'resolved'].includes(claim.status)) claim.status = 'sent';
@@ -1241,15 +1283,105 @@ function saveInverterClaim(payload, id = null) {
   }
   return new Promise((resolve, reject) => {
     if (id) {
-      db.run('UPDATE inverter_claims SET model=?, serial_number=?, project_name=?, sent_at=?, contact_person=?, status=?, result=?, tracking_number=?, courier=?, shipping_proof=?, updated_at=CURRENT_TIMESTAMP WHERE id=?', [...fields.map(key => claim[key]), JSON.stringify(proof), Number(id)], function(err) { if (err) return reject(err); if (!this.changes) return reject(equipmentError('ไม่พบรายการเคลม')); getInverterClaims().then(items => resolve({ success: true, claim: items.find(row => Number(row.id) === Number(id)) })).catch(reject); });
+      db.run('UPDATE inverter_claims SET inventory_id=?, model=?, serial_number=?, project_name=?, sent_at=?, contact_person=?, status=?, result=?, tracking_number=?, courier=?, shipping_proof=?, updated_at=CURRENT_TIMESTAMP WHERE id=?', [claim.inventory_id, ...fields.map(key => claim[key]), JSON.stringify(proof), Number(id)], function(err) { if (err) return reject(err); if (!this.changes) return reject(equipmentError('ไม่พบรายการเคลม')); getInverterClaims().then(items => resolve({ success: true, claim: items.find(row => Number(row.id) === Number(id)) })).catch(reject); });
     } else {
-      db.run('INSERT INTO inverter_claims (model, serial_number, project_name, sent_at, contact_person, status, result, tracking_number, courier, shipping_proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...fields.map(key => claim[key]), JSON.stringify(proof)], function(err) { if (err) return reject(err); db.get('SELECT * FROM inverter_claims WHERE id=?', [this.lastID], (getErr, row) => getErr ? reject(getErr) : resolve({ success: true, claim: normalizeInverterClaim(row) })); });
+      db.run('INSERT INTO inverter_claims (inventory_id, model, serial_number, project_name, sent_at, contact_person, status, result, tracking_number, courier, shipping_proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [claim.inventory_id, ...fields.map(key => claim[key]), JSON.stringify(proof)], function(err) { if (err) return reject(err); db.get('SELECT * FROM inverter_claims WHERE id=?', [this.lastID], (getErr, row) => getErr ? reject(getErr) : resolve({ success: true, claim: normalizeInverterClaim(row) })); });
     }
   });
 }
 function deleteInverterClaim(id) {
   if (useJsonStore) { const before = memoryStore.inverterClaims?.length || 0; memoryStore.inverterClaims = (memoryStore.inverterClaims || []).filter(row => Number(row.id) !== Number(id)); if (before === memoryStore.inverterClaims.length) return Promise.reject(equipmentError('ไม่พบรายการเคลม')); saveJsonStore(); return Promise.resolve({ success: true }); }
   return new Promise((resolve, reject) => db.run('DELETE FROM inverter_claims WHERE id=?', [Number(id)], function(err) { if (err) reject(err); else if (!this.changes) reject(equipmentError('ไม่พบรายการเคลม')); else resolve({ success: true }); }));
+}
+
+const DEVICE_TYPES = new Set(['inverter', 'battery']);
+function getDeviceInventory(type) {
+  if (!DEVICE_TYPES.has(type)) return Promise.reject(equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง'));
+  if (useJsonStore) return Promise.resolve([...(memoryStore.deviceInventory || [])].filter(row => row.asset_type === type).sort((a, b) => String(a.serial_number).localeCompare(String(b.serial_number))));
+  return new Promise((resolve, reject) => db.all('SELECT * FROM device_inventory WHERE asset_type=? ORDER BY status, serial_number COLLATE NOCASE', [type], (err, rows) => err ? reject(err) : resolve(rows || [])));
+}
+function addDeviceInventory(type, payload = {}) {
+  if (!DEVICE_TYPES.has(type)) return Promise.reject(equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง'));
+  const model = String(payload.model || '').trim();
+  const serials = [...new Set((Array.isArray(payload.serials) ? payload.serials : []).map(value => String(value || '').trim()).filter(Boolean))];
+  if (!model || !serials.length) return Promise.reject(equipmentError('กรุณาระบุรุ่นและ Serial Number อย่างน้อย 1 รายการ'));
+  if (serials.length > 1000) return Promise.reject(equipmentError('เพิ่มได้ไม่เกิน 1,000 รายการต่อครั้ง'));
+  if (useJsonStore) {
+    memoryStore.deviceInventory ||= [];
+    const existing = new Set(memoryStore.deviceInventory.filter(row => row.asset_type === type).map(row => row.serial_number.toLocaleLowerCase()));
+    const duplicate = serials.find(serial => existing.has(serial.toLocaleLowerCase()));
+    if (duplicate) return Promise.reject(stockConflict(`Serial Number ${duplicate} มีในสต๊อกแล้ว`));
+    const now = new Date().toISOString();
+    const created = serials.map(serial_number => ({ id: Date.now() + Math.random(), asset_type: type, model, serial_number, status: 'warehouse', project_name: '', responsible: '', issued_at: '', created_at: now, updated_at: now }));
+    memoryStore.deviceInventory.push(...created); saveJsonStore(); return Promise.resolve({ success: true, added: created.length, items: created });
+  }
+  return new Promise((resolve, reject) => {
+    db.serialize(() => {
+      db.run('BEGIN IMMEDIATE');
+      const insert = db.prepare('INSERT INTO device_inventory (asset_type, serial_number, model) VALUES (?, ?, ?)');
+      let index = 0; let failure = null;
+      const next = () => {
+        if (failure || index >= serials.length) {
+          insert.finalize(() => db.run(failure ? 'ROLLBACK' : 'COMMIT', err => failure ? reject(failure) : err ? reject(err) : resolve({ success: true, added: serials.length })));
+          return;
+        }
+        const serial = serials[index++];
+        insert.run([type, serial, model], err => { if (err) failure = err.code === 'SQLITE_CONSTRAINT' ? stockConflict(`Serial Number ${serial} มีในสต๊อกแล้ว`) : err; next(); });
+      };
+      next();
+    });
+  });
+}
+function updateDeviceInventory(type, id, payload = {}) {
+  if (!DEVICE_TYPES.has(type)) return Promise.reject(equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง'));
+  const nextStatus = String(payload.status || '');
+  if (!['warehouse', 'issued', 'damaged'].includes(nextStatus)) return Promise.reject(equipmentError('สถานะไม่ถูกต้อง'));
+  const project = String(payload.project_name || '').trim(); const responsible = String(payload.responsible || '').trim(); const issuedAt = String(payload.issued_at || '').trim();
+  if (nextStatus === 'issued' && (!project || !responsible || !issuedAt)) return Promise.reject(equipmentError('กรุณาระบุโครงการ ผู้รับผิดชอบ และวันที่เบิก'));
+  if (useJsonStore) {
+    const row = (memoryStore.deviceInventory || []).find(item => item.asset_type === type && Number(item.id) === Number(id));
+    if (!row) return Promise.reject(equipmentError('ไม่พบรายการสต๊อก'));
+    Object.assign(row, { status: nextStatus, project_name: nextStatus === 'issued' ? project : row.project_name, responsible: nextStatus === 'issued' ? responsible : row.responsible, issued_at: nextStatus === 'issued' ? issuedAt : row.issued_at, updated_at: new Date().toISOString() }); saveJsonStore(); return Promise.resolve({ success: true, item: row });
+  }
+  return new Promise((resolve, reject) => db.run(`UPDATE device_inventory SET status=?, project_name=CASE WHEN ?='issued' THEN ? ELSE project_name END, responsible=CASE WHEN ?='issued' THEN ? ELSE responsible END, issued_at=CASE WHEN ?='issued' THEN ? ELSE issued_at END, updated_at=CURRENT_TIMESTAMP WHERE asset_type=? AND id=?`, [nextStatus,nextStatus,project,nextStatus,responsible,nextStatus,issuedAt,type,Number(id)], function(err) { if (err) return reject(err); if (!this.changes) return reject(equipmentError('ไม่พบรายการสต๊อก')); db.get('SELECT * FROM device_inventory WHERE id=?', [Number(id)], (getErr,row) => getErr ? reject(getErr) : resolve({ success:true, item:row })); }));
+}
+function getBatteryClaims() {
+  if (useJsonStore) return Promise.resolve([...(memoryStore.batteryClaims || [])].sort((a,b) => String(b.sent_at).localeCompare(String(a.sent_at))));
+  return new Promise((resolve,reject) => db.all('SELECT * FROM battery_claims ORDER BY sent_at DESC, id DESC', (err,rows) => err ? reject(err) : resolve((rows || []).map(normalizeInverterClaim))));
+}
+async function saveBatteryClaim(payload = {}, id = null) {
+  const inventoryId = payload.inventory_id ? Number(payload.inventory_id) : null;
+  let linked = null;
+  if (inventoryId) linked = (await getDeviceInventory('battery')).find(item => Number(item.id) === inventoryId);
+  if (inventoryId && !linked) throw equipmentError('ไม่พบแบตเตอรี่ในสต๊อกที่เลือก');
+  const claim = {
+    inventory_id: inventoryId,
+    model: String(linked?.model || payload.model || '').trim(),
+    serial_number: String(linked?.serial_number || payload.serial_number || '').trim(),
+    project_name: String(payload.project_name || '').trim(), sent_at: String(payload.sent_at || '').trim(),
+    contact_person: String(payload.contact_person || '').trim(), status: String(payload.status || 'sent'),
+    result: String(payload.result || '').trim(), tracking_number: String(payload.tracking_number || '').trim(),
+    courier: String(payload.courier || '').trim(), shipping_proof: normalizeShippingProof(payload.shipping_proof)
+  };
+  if ([claim.model,claim.serial_number,claim.project_name,claim.sent_at,claim.contact_person].some(value => !value)) throw equipmentError('กรุณากรอกข้อมูลแบตเตอรี่ รุ่น Serial Number โครงการ วันที่ส่งเคลม และผู้รับเรื่องให้ครบ');
+  if (!['sent','checking','repairing','replacement','resolved'].includes(claim.status)) claim.status = 'sent';
+  if (useJsonStore) {
+    memoryStore.batteryClaims ||= [];
+    const now = new Date().toISOString();
+    if (id) { const item = memoryStore.batteryClaims.find(row => Number(row.id) === Number(id)); if (!item) throw equipmentError('ไม่พบรายการเคลม'); Object.assign(item,claim,{updated_at:now}); saveJsonStore(); return {success:true,claim:item}; }
+    const item = {id:Date.now()+Math.random(),...claim,created_at:now,updated_at:now}; memoryStore.batteryClaims.unshift(item); saveJsonStore(); return {success:true,claim:item};
+  }
+  const columns = ['inventory_id','model','serial_number','project_name','sent_at','contact_person','status','result','tracking_number','courier','shipping_proof'];
+  const values = columns.map(key => key === 'shipping_proof' ? JSON.stringify(claim[key]) : claim[key]);
+  return new Promise((resolve,reject) => {
+    const done = resultId => db.get('SELECT * FROM battery_claims WHERE id=?',[resultId],(err,row) => err ? reject(err) : resolve({success:true,claim:normalizeInverterClaim(row)}));
+    if (id) db.run('UPDATE battery_claims SET inventory_id=?,model=?,serial_number=?,project_name=?,sent_at=?,contact_person=?,status=?,result=?,tracking_number=?,courier=?,shipping_proof=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',[...values,Number(id)],function(err){ if(err)return reject(err); if(!this.changes)return reject(equipmentError('ไม่พบรายการเคลม')); done(Number(id)); });
+    else db.run(`INSERT INTO battery_claims (${columns.join(',')}) VALUES (${columns.map(()=>'?').join(',')})`,values,function(err){ if(err)return reject(err); done(this.lastID); });
+  });
+}
+function deleteBatteryClaim(id) {
+  if (useJsonStore) { const before=memoryStore.batteryClaims?.length||0; memoryStore.batteryClaims=(memoryStore.batteryClaims||[]).filter(row=>Number(row.id)!==Number(id)); if(before===memoryStore.batteryClaims.length)return Promise.reject(equipmentError('ไม่พบรายการเคลม')); saveJsonStore(); return Promise.resolve({success:true}); }
+  return new Promise((resolve,reject)=>db.run('DELETE FROM battery_claims WHERE id=?',[Number(id)],function(err){if(err)reject(err);else if(!this.changes)reject(equipmentError('ไม่พบรายการเคลม'));else resolve({success:true});}));
 }
 
 function getEquipmentCatalog() {
@@ -2277,6 +2409,12 @@ module.exports = {
   getInverterClaims,
   saveInverterClaim,
   deleteInverterClaim,
+  getDeviceInventory,
+  addDeviceInventory,
+  updateDeviceInventory,
+  getBatteryClaims,
+  saveBatteryClaim,
+  deleteBatteryClaim,
   saveEquipmentCatalogItem,
   deleteEquipmentCatalogItem,
   getEquipmentIssues,

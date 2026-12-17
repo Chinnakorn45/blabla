@@ -7,6 +7,7 @@
   <form id="inverter-claim-form" role="dialog" aria-modal="true" aria-labelledby="inverter-claim-modal-title" onsubmit="app.saveInverterClaim(event)" class="app-modal-card app-modal-card-wide space-y-4">
     <div class="app-modal-heading"><h3 id="inverter-claim-modal-title">บันทึกรายการเคลมอินเวอร์เตอร์</h3><button type="button" onclick="app.closeInverterClaimForm()" aria-label="ปิดหน้าต่าง" class="app-modal-close">&times;</button></div>
     <input id="inverter-claim-id" type="hidden">
+    <label class="block text-sm font-semibold">เลือกรายการจากสต๊อก (ไม่เลือกเพื่อกรอกรายการใหม่)<select id="inverter-claim-inventory" onchange="app.selectInverterClaimAsset()" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"><option value="">กรอกรายการเคลมใหม่</option></select></label>
     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <label class="text-sm font-semibold">รุ่นอินเวอร์เตอร์<input id="inverter-claim-model" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"></label>
       <label class="text-sm font-semibold">Serial Number<input id="inverter-claim-serial" required class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono font-normal"></label>

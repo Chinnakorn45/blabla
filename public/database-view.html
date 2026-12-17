@@ -1,65 +1,10 @@
     <!-- VIEW 5: DATABASE MANAGEMENT STUDIO         -->
     <!-- ========================================== -->
     <div id="view-database" class="view-panel hidden w-full space-y-5">
-      <!-- Database Status & Overview Header Card -->
-      <div class="page-header-dark bg-slate-900 text-white rounded-2xl p-5 shadow-lg space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <i data-lucide="database" class="w-5 h-5"></i>
-            </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h2 class="text-lg font-bold">ระบบจัดการฐานข้อมูล (Database Studio)</h2>
-                <span id="db-engine-badge" class="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  SQLite
-                </span>
-              </div>
-              <p class="text-xs text-slate-400">จัดการข้อมูลแผงและโครงการ, สำรองและกู้คืนข้อมูล · ฐานข้อมูลใหม่เริ่มว่าง ไม่มีข้อมูลตัวอย่างอัตโนมัติ</p>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <button onclick="app.showView('settings')" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700 flex items-center gap-1.5 transition">
-              <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i> ตั้งค่า
-            </button>
-            <button onclick="app.downloadJsonBackup()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg border border-slate-700 flex items-center gap-1.5 transition">
-              <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400"></i> Backup JSON
-            </button>
-            <button onclick="app.seedDemoDataset()" class="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition shadow">
-              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> เพิ่มข้อมูลตัวอย่างด้วยตนเอง
-            </button>
-          </div>
-        </div>
-
-        <!-- Metrics Grid -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800 text-xs">
-          <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700/50">
-            <span class="text-slate-400 text-[11px]">จำนวนแผงทั้งหมด</span>
-            <div id="db-metric-total" class="text-lg font-bold text-white mt-0.5">0</div>
-          </div>
-          <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700/50">
-            <span class="text-slate-400 text-[11px]">ขนาดไฟล์ฐานข้อมูล</span>
-            <div id="db-metric-size" class="text-lg font-bold text-amber-400 mt-0.5">0 KB</div>
-          </div>
-          <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700/50">
-            <span class="text-slate-400 text-[11px]">ติดตั้งแล้วเสร็จ</span>
-            <div id="db-metric-installed" class="text-lg font-bold text-purple-400 mt-0.5">0</div>
-          </div>
-          <div class="bg-slate-800/60 p-3 rounded-xl border border-slate-700/50">
-            <span class="text-slate-400 text-[11px]">อัปเดตล่าสุด</span>
-            <div id="db-metric-time" class="text-[11px] font-mono text-slate-300 mt-1 truncate">-</div>
-          </div>
-        </div>
-      </div>
-
       <!-- Studio Sub-Navigation Tabs -->
       <div class="flex items-center space-x-2 border-b border-slate-200 pb-2 text-xs font-semibold overflow-x-auto">
         <button id="tab-btn-records" onclick="app.switchDbTab('records')" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white flex items-center gap-1.5 transition shrink-0">
           <i data-lucide="table" class="w-3.5 h-3.5"></i> ตารางข้อมูลแผงโซลาร์
-        </button>
-        <button id="tab-btn-tools" onclick="app.switchDbTab('tools')" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1.5 transition shrink-0">
-          <i data-lucide="wrench" class="w-3.5 h-3.5"></i> เครื่องมือ & กู้คืนข้อมูล
         </button>
       </div>
 
@@ -88,49 +33,67 @@
         </div>
 
         <!-- Filter & Search Controls -->
-        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-          <div class="relative sm:col-span-2">
-            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-            <input type="text" id="db-filter-search" oninput="app.handleDbFilterChange()" placeholder="ค้นหา Serial, Inverter, ช่าง, ยี่ห้อ..." class="w-full text-xs pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
+        <section class="db-record-filters rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
+          <div class="db-filter-main">
+            <label class="db-filter-field db-filter-search">
+              <span>ค้นหาข้อมูลแผง</span>
+              <span class="relative">
+                <i data-lucide="search" class="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input type="text" id="db-filter-search" oninput="app.handleDbFilterChange()" placeholder="Serial, Inverter, ช่าง หรือรุ่นแผง" class="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500">
+              </span>
+            </label>
+            <label class="db-filter-field">
+              <span>รุ่นแผง</span>
+              <select id="db-filter-model" onchange="app.handleDbFilterChange()" aria-label="กรองตามรุ่นแผง" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                <option value="all">ทุกรุ่นแผง</option>
+              </select>
+            </label>
+            <label class="db-filter-field">
+              <span>โครงการ</span>
+              <select id="db-filter-project" onchange="app.handleDbFilterChange()" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                <option value="all">ทุกโครงการ</option>
+              </select>
+            </label>
+            <label class="db-filter-field">
+              <span>สถานะ</span>
+              <select id="db-filter-status" onchange="app.handleDbFilterChange()" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                <option value="all">ทุกสถานะ</option>
+                <option value="warehouse">ในคลัง (Warehouse)</option>
+                <option value="installing">กำลังติดตั้ง (Installing)</option>
+                <option value="installed">ติดตั้งแล้ว (Installed)</option>
+                <option value="damaged">ชำรุด / เคลม (Damaged)</option>
+              </select>
+            </label>
           </div>
-          <div>
-            <select id="db-filter-project" onchange="app.handleDbFilterChange()" class="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
-              <option value="all">ทุกโครงการ</option>
-            </select>
+          <div class="db-filter-dates">
+            <fieldset class="db-filter-date-group">
+              <legend><i data-lucide="package-check"></i>วันที่รับเข้า</legend>
+              <label><span>ตั้งแต่</span><input type="date" id="db-filter-received-from" onchange="app.handleDbFilterChange()"></label>
+              <label><span>ถึง</span><input type="date" id="db-filter-received-to" onchange="app.handleDbFilterChange()"></label>
+            </fieldset>
+            <fieldset class="db-filter-date-group">
+              <legend><i data-lucide="truck"></i>วันที่ย้าย / จ่ายออก</legend>
+              <label><span>ตั้งแต่</span><input type="date" id="db-filter-moved-from" onchange="app.handleDbFilterChange()"></label>
+              <label><span>ถึง</span><input type="date" id="db-filter-moved-to" onchange="app.handleDbFilterChange()"></label>
+            </fieldset>
+            <button type="button" onclick="app.clearDbFilters()" class="db-filter-clear"><i data-lucide="rotate-ccw"></i><span>ล้างตัวกรอง</span></button>
           </div>
-          <div>
-            <select id="db-filter-status" onchange="app.handleDbFilterChange()" class="w-full text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500">
-              <option value="all">ทุกสถานะ</option>
-              <option value="warehouse">ในคลังสินค้า (Warehouse)</option>
-              <option value="installing">กำลังติดตั้ง (Installing)</option>
-              <option value="installed">ติดตั้งแล้ว (Installed)</option>
-              <option value="damaged">ชำรุด / เคลม (Damaged)</option>
-            </select>
-          </div>
-          <label class="block text-[10px] text-slate-500">รับเข้าตั้งแต่
-            <input type="date" id="db-filter-received-from" onchange="app.handleDbFilterChange()" class="mt-1 w-full text-xs px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg">
-          </label>
-          <label class="block text-[10px] text-slate-500">ถึง
-            <input type="date" id="db-filter-received-to" onchange="app.handleDbFilterChange()" class="mt-1 w-full text-xs px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg">
-          </label>
-          <label class="block text-[10px] text-slate-500">ย้าย/จ่ายออกตั้งแต่
-            <input type="date" id="db-filter-moved-from" onchange="app.handleDbFilterChange()" class="mt-1 w-full text-xs px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg">
-          </label>
-          <label class="block text-[10px] text-slate-500">ถึง
-            <input type="date" id="db-filter-moved-to" onchange="app.handleDbFilterChange()" class="mt-1 w-full text-xs px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg">
-          </label>
+        </section>
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
+          <span id="db-record-count" aria-live="polite">กำลังโหลดข้อมูล…</span>
+          <span>เลือกหลายรายการเพื่อเปลี่ยนสถานะ ย้ายโครงการ หรือลบพร้อมกัน</span>
         </div>
 
         <!-- Master Data Records Container -->
-        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <div class="db-records-card rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
           <!-- Mobile Cards View -->
           <div id="db-cards-container" class="sm:hidden divide-y divide-slate-100">
             <div class="py-8 text-center text-slate-400 text-xs">กำลังโหลดข้อมูล...</div>
           </div>
 
           <!-- Desktop Table View -->
-          <div class="hidden sm:block overflow-x-auto w-full">
-            <table class="w-full text-left text-xs">
+          <div class="db-record-table-wrap hidden sm:block overflow-x-auto w-full">
+            <table class="db-record-table w-full min-w-[1250px] text-left text-xs">
               <thead class="bg-slate-100/80 text-slate-600 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
                 <tr>
                   <th class="py-3 px-3 w-8 text-center">
@@ -156,6 +119,7 @@
             </table>
           </div>
         </div>
+        <div id="db-records-pagination" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-500"></div>
       </div>
 
       <!-- TAB 2: PROJECTS OVERVIEW & MANAGEMENT -->

@@ -256,6 +256,35 @@ app.post('/api/inverter-claims', async (req, res) => { try { res.status(201).jso
 app.put('/api/inverter-claims/:id', async (req, res) => { try { res.json(await db.saveInverterClaim(req.body, req.params.id)); } catch (err) { res.status(err.status || 500).json({ success: false, error: err.message }); } });
 app.delete('/api/inverter-claims/:id', async (req, res) => { try { res.json(await db.deleteInverterClaim(req.params.id)); } catch (err) { res.status(err.status || 500).json({ success: false, error: err.message }); } });
 
+app.get('/api/device-inventory/:type', async (req, res) => {
+  try { res.json({ success: true, items: await db.getDeviceInventory(req.params.type) }); }
+  catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+app.post('/api/device-inventory/:type', async (req, res) => {
+  try { res.status(201).json(await db.addDeviceInventory(req.params.type, req.body || {})); }
+  catch (err) { res.status(err.code === 'STOCK_CONFLICT' ? 409 : (err.status || 400)).json({ success: false, error: err.message }); }
+});
+app.put('/api/device-inventory/:type/:id', async (req, res) => {
+  try { res.json(await db.updateDeviceInventory(req.params.type, req.params.id, req.body || {})); }
+  catch (err) { res.status(err.code === 'STOCK_CONFLICT' ? 409 : (err.status || 400)).json({ success: false, error: err.message }); }
+});
+app.get('/api/battery-claims', async (req, res) => {
+  try { res.json({ success: true, claims: await db.getBatteryClaims() }); }
+  catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+app.post('/api/battery-claims', async (req, res) => {
+  try { res.status(201).json(await db.saveBatteryClaim(req.body || {})); }
+  catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+app.put('/api/battery-claims/:id', async (req, res) => {
+  try { res.json(await db.saveBatteryClaim(req.body || {}, req.params.id)); }
+  catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+app.delete('/api/battery-claims/:id', async (req, res) => {
+  try { res.json(await db.deleteBatteryClaim(req.params.id)); }
+  catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+
 app.get('/api/equipment', async (req, res) => {
   try {
     const equipment = await db.getEquipmentCatalog();
@@ -540,6 +569,9 @@ app.get('/api/database/backup', async (req, res) => {
     const { data } = await db.getPanels({ limit: 50000 });
     const projects = await db.getProjectsList();
     const dongles = await db.getDongleInventory();
+    const [inverters, batteries, inverterClaims, batteryClaims] = await Promise.all([
+      db.getDeviceInventory('inverter'), db.getDeviceInventory('battery'), db.getInverterClaims(), db.getBatteryClaims()
+    ]);
     const backupData = {
       app: 'SolarTrack Field Operations',
       version: '1.0.0',
@@ -547,7 +579,11 @@ app.get('/api/database/backup', async (req, res) => {
       projects,
       totalPanels: data.length,
       panels: data,
-      dongles
+      dongles,
+      inverters,
+      batteries,
+      inverterClaims,
+      batteryClaims
     };
 
     const filename = `solartrack_backup_${new Date().toISOString().slice(0, 10)}.json`;

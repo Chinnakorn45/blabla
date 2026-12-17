@@ -200,6 +200,20 @@ async function handleApi(request, env, url) {
   const inverterClaimPath = path.match(/^\/api\/inverter-claims\/(\d+)$/);
   if (inverterClaimPath && method === 'PUT') return json(await store.saveInverterClaim(await request.json(), inverterClaimPath[1]));
   if (inverterClaimPath && method === 'DELETE') return json(await store.deleteInverterClaim(inverterClaimPath[1]));
+
+  const deviceInventoryPath = path.match(/^\/api\/device-inventory\/(inverter|battery)(?:\/(\d+))?$/);
+  if (deviceInventoryPath) {
+    const [, type, id] = deviceInventoryPath;
+    if (!id && method === 'GET') return json({ success: true, items: await store.getDeviceInventory(type) });
+    if (!id && method === 'POST') return json(await store.addDeviceInventory(type, await request.json()), 201);
+    if (id && method === 'PUT') return json(await store.updateDeviceInventory(type, id, await request.json()));
+  }
+
+  if (path === '/api/battery-claims' && method === 'GET') return json({ success: true, claims: await store.getBatteryClaims() });
+  if (path === '/api/battery-claims' && method === 'POST') return json(await store.saveBatteryClaim(await request.json()), 201);
+  const batteryClaimPath = path.match(/^\/api\/battery-claims\/(\d+)$/);
+  if (batteryClaimPath && method === 'PUT') return json(await store.saveBatteryClaim(await request.json(), batteryClaimPath[1]));
+  if (batteryClaimPath && method === 'DELETE') return json(await store.deleteBatteryClaim(batteryClaimPath[1]));
   if (path === '/api/equipment' && method === 'POST') {
     return json(await store.saveEquipmentCatalogItem(await request.json()), 201);
   }
@@ -337,7 +351,11 @@ async function handleApi(request, env, url) {
       totalPanels: data.length,
       panels: data,
       dongles: await store.getDongleInventory(),
-      cts: await store.getCTInventory()
+      cts: await store.getCTInventory(),
+      inverters: await store.getDeviceInventory('inverter'),
+      batteries: await store.getDeviceInventory('battery'),
+      inverterClaims: await store.getInverterClaims(),
+      batteryClaims: await store.getBatteryClaims()
     };
     const filename = `solartrack_backup_${new Date().toISOString().slice(0, 10)}.json`;
     return json(backupData, 200, { 'Content-Disposition': `attachment; filename="${filename}"`,
@@ -501,6 +519,8 @@ class DataStore {
       equipmentCatalog: [],
       equipmentIssues: [],
       inverterClaims: [],
+      batteryClaims: [],
+      deviceInventory: [],
       toolAssets: [],
       toolEvents: [],
       dongles: [],
@@ -518,6 +538,8 @@ class DataStore {
       if (!Array.isArray(this.cache.equipmentCatalog)) this.cache.equipmentCatalog = [];
       if (!Array.isArray(this.cache.equipmentIssues)) this.cache.equipmentIssues = [];
       if (!Array.isArray(this.cache.inverterClaims)) this.cache.inverterClaims = [];
+      if (!Array.isArray(this.cache.batteryClaims)) this.cache.batteryClaims = [];
+      if (!Array.isArray(this.cache.deviceInventory)) this.cache.deviceInventory = [];
       if (!Array.isArray(this.cache.toolAssets)) this.cache.toolAssets = [];
       if (!Array.isArray(this.cache.toolEvents)) this.cache.toolEvents = [];
       if (!Array.isArray(this.cache.dongles)) this.cache.dongles = [];
@@ -544,14 +566,17 @@ class DataStore {
       const needsToolMigration = !Array.isArray(this.cache.toolAssets) || !Array.isArray(this.cache.toolEvents);
       const needsDongleMigration = !Array.isArray(this.cache.dongles);
       const needsCTMigration = !Array.isArray(this.cache.cts);
+      const needsDeviceInventoryMigration = !Array.isArray(this.cache.deviceInventory) || !Array.isArray(this.cache.batteryClaims);
       if (!Array.isArray(this.cache.equipmentCatalog)) this.cache.equipmentCatalog = [];
       if (!Array.isArray(this.cache.equipmentIssues)) this.cache.equipmentIssues = [];
       if (!Array.isArray(this.cache.inverterClaims)) this.cache.inverterClaims = [];
+      if (!Array.isArray(this.cache.batteryClaims)) this.cache.batteryClaims = [];
+      if (!Array.isArray(this.cache.deviceInventory)) this.cache.deviceInventory = [];
       if (!Array.isArray(this.cache.toolAssets)) this.cache.toolAssets = [];
       if (!Array.isArray(this.cache.toolEvents)) this.cache.toolEvents = [];
       if (!Array.isArray(this.cache.dongles)) this.cache.dongles = [];
       if (!Array.isArray(this.cache.cts)) this.cache.cts = [];
-      if (needsEquipmentMigration || needsToolMigration || needsDongleMigration || needsCTMigration) await this.save();
+      if (needsEquipmentMigration || needsToolMigration || needsDongleMigration || needsCTMigration || needsDeviceInventoryMigration) await this.save();
     } catch {
       this.cache = this.emptyStore();
     }
@@ -860,12 +885,16 @@ class DataStore {
 
   async saveInverterClaim(payload, id = null) {
     const fields = ['model','serial_number','project_name','sent_at','contact_person','status','result','tracking_number','courier'];
-    const claim = Object.fromEntries(fields.map(key => [key, String(payload?.[key] || '').trim()]));
+    const memory = await this.load();
+    const inventoryId = payload?.inventory_id ? Number(payload.inventory_id) : null;
+    const linked = inventoryId ? memory.deviceInventory.find(item => item.asset_type === 'inverter' && Number(item.id) === inventoryId) : null;
+    if (inventoryId && !linked) throw equipmentError('ไม่พบอินเวอร์เตอร์ในสต๊อกที่เลือก');
+    const claim = Object.fromEntries(fields.map(key => [key, String((key === 'model' ? linked?.model : key === 'serial_number' ? linked?.serial_number : payload?.[key]) || '').trim()]));
+    claim.inventory_id = inventoryId;
     claim.shipping_proof = normalizeShippingProof(payload?.shipping_proof);
     if (fields.slice(0,5).some(key => !claim[key])) throw equipmentError('กรุณากรอกข้อมูลให้ครบ');
     if (!['sent','checking','repairing','replacement','resolved'].includes(claim.status)) claim.status = 'sent';
     if (claim.courier && !['flash','jt','thailand-post'].includes(claim.courier)) throw equipmentError('บริษัทขนส่งไม่ถูกต้อง');
-    const memory = await this.load();
     if (id) {
       const item = memory.inverterClaims.find(row => Number(row.id) === Number(id));
       if (!item) throw equipmentError('ไม่พบรายการเคลม');
@@ -1111,6 +1140,89 @@ class DataStore {
     memory.toolEvents.push(event);
     await this.save();
     return { success: true, tool, event };
+  }
+
+  async getDeviceInventory(type) {
+    if (!['inverter','battery'].includes(type)) throw equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง');
+    const memory = await this.load();
+    return memory.deviceInventory.filter(item => item.asset_type === type).sort((a,b) =>
+      String(a.status).localeCompare(String(b.status)) || String(a.serial_number).localeCompare(String(b.serial_number), undefined, { sensitivity: 'base' })
+    );
+  }
+
+  async addDeviceInventory(type, payload = {}) {
+    if (!['inverter','battery'].includes(type)) throw equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง');
+    const model = String(payload.model || '').trim();
+    const serials = [...new Set((Array.isArray(payload.serials) ? payload.serials : []).map(value => String(value || '').trim()).filter(Boolean))];
+    if (!model || !serials.length) throw equipmentError('กรุณาระบุรุ่นและ Serial Number อย่างน้อย 1 รายการ');
+    if (serials.length > 1000) throw equipmentError('เพิ่มได้ไม่เกิน 1,000 รายการต่อครั้ง');
+    const memory = await this.load();
+    const existing = new Set(memory.deviceInventory.filter(item => item.asset_type === type).map(item => String(item.serial_number).toLocaleLowerCase()));
+    const duplicate = serials.find(serial => existing.has(serial.toLocaleLowerCase()));
+    if (duplicate) throw dongleError(`Serial Number ${duplicate} มีในสต๊อกแล้ว`, 409);
+    const now = new Date().toISOString();
+    const nextId = Math.max(Date.now(), ...memory.deviceInventory.map(item => Number(item.id) + 1 || 0));
+    const created = serials.map((serial_number,index) => ({ id: nextId + index, asset_type: type, serial_number, model, status: 'warehouse', project_name: '', responsible: '', issued_at: '', created_at: now, updated_at: now }));
+    memory.deviceInventory.push(...created);
+    await this.save();
+    return { success: true, added: created.length, items: created };
+  }
+
+  async updateDeviceInventory(type, id, payload = {}) {
+    if (!['inverter','battery'].includes(type)) throw equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง');
+    const itemId = Number(id);
+    const status = String(payload.status || '');
+    if (!Number.isSafeInteger(itemId) || itemId <= 0 || !['warehouse','issued','damaged'].includes(status)) throw equipmentError('ข้อมูลอุปกรณ์หรือสถานะไม่ถูกต้อง');
+    const project_name = String(payload.project_name || '').trim();
+    const responsible = String(payload.responsible || '').trim();
+    const issued_at = String(payload.issued_at || '').trim();
+    if (status === 'issued' && (!project_name || !responsible || !issued_at)) throw equipmentError('กรุณาระบุโครงการ ผู้รับผิดชอบ และวันที่เบิก');
+    const memory = await this.load();
+    const item = memory.deviceInventory.find(row => row.asset_type === type && Number(row.id) === itemId);
+    if (!item) throw equipmentError('ไม่พบรายการสต๊อก');
+    item.status = status;
+    if (status === 'issued') Object.assign(item, { project_name, responsible, issued_at });
+    item.updated_at = new Date().toISOString();
+    await this.save();
+    return { success: true, item };
+  }
+
+  async getBatteryClaims() {
+    return [...(await this.load()).batteryClaims].sort((a,b) => String(b.sent_at).localeCompare(String(a.sent_at)));
+  }
+
+  async saveBatteryClaim(payload = {}, id = null) {
+    const memory = await this.load();
+    const inventoryId = payload?.inventory_id ? Number(payload.inventory_id) : null;
+    const linked = inventoryId ? memory.deviceInventory.find(item => item.asset_type === 'battery' && Number(item.id) === inventoryId) : null;
+    if (inventoryId && !linked) throw equipmentError('ไม่พบแบตเตอรี่ในสต๊อกที่เลือก');
+    const claim = {
+      inventory_id: inventoryId,
+      model: String(linked?.model || payload?.model || '').trim(),
+      serial_number: String(linked?.serial_number || payload?.serial_number || '').trim(),
+      project_name: String(payload?.project_name || '').trim(), sent_at: String(payload?.sent_at || '').trim(),
+      contact_person: String(payload?.contact_person || '').trim(), status: String(payload?.status || 'sent'),
+      result: String(payload?.result || '').trim(), tracking_number: String(payload?.tracking_number || '').trim(),
+      courier: String(payload?.courier || '').trim(), shipping_proof: normalizeShippingProof(payload?.shipping_proof)
+    };
+    if ([claim.model,claim.serial_number,claim.project_name,claim.sent_at,claim.contact_person].some(value => !value)) throw equipmentError('กรุณากรอกข้อมูลแบตเตอรี่ รุ่น Serial Number โครงการ วันที่ส่งเคลม และผู้รับเรื่องให้ครบ');
+    if (!['sent','checking','repairing','replacement','resolved'].includes(claim.status)) claim.status = 'sent';
+    if (claim.courier && !['flash','jt','thailand-post'].includes(claim.courier)) throw equipmentError('บริษัทขนส่งไม่ถูกต้อง');
+    const now = new Date().toISOString();
+    if (id) {
+      const item = memory.batteryClaims.find(row => Number(row.id) === Number(id));
+      if (!item) throw equipmentError('ไม่พบรายการเคลม');
+      Object.assign(item, claim, { updated_at: now }); await this.save(); return { success: true, claim: item };
+    }
+    const item = { id: Math.max(Date.now(), ...memory.batteryClaims.map(row => Number(row.id) + 1 || 0)), ...claim, created_at: now, updated_at: now };
+    memory.batteryClaims.unshift(item); await this.save(); return { success: true, claim: item };
+  }
+
+  async deleteBatteryClaim(id) {
+    const memory = await this.load(), count = memory.batteryClaims.length;
+    memory.batteryClaims = memory.batteryClaims.filter(row => Number(row.id) !== Number(id));
+    if (memory.batteryClaims.length === count) throw equipmentError('ไม่พบรายการเคลม');
+    await this.save(); return { success: true };
   }
 
   async getDongleInventory() {

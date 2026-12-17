@@ -39,14 +39,21 @@ class SolarTrackingApp {
       search: '',
       project: 'all',
       status: 'all',
+      model: 'all',
       received_from: '',
       received_to: '',
       moved_from: '',
       moved_to: ''
     };
     this.cachedDbPanels = [];
+    this.availablePanelModels = null;
+    this.dbPage = 1;
+    this.dbPageSize = 200;
+    this.dbRecordsTotal = 0;
     this.equipmentCatalog = [];
     this.inverterClaims = [];
+    this.batteryClaims = [];
+    this.deviceInventory = { inverter: [], battery: [] };
     this.equipmentIssues = [];
     this.toolAssets = [];
     this.toolEvents = [];
@@ -89,8 +96,28 @@ class SolarTrackingApp {
   }
 
   bindEvents() {
+    const mainMenu = document.getElementById('mobile-nav-menu');
+    if (mainMenu) {
+      const syncMenuToViewport = () => {
+        const isDesktop = window.matchMedia('(min-width: 768px)').matches;
+        if (mainMenu.dataset.desktopMode !== String(isDesktop)) {
+          mainMenu.open = isDesktop;
+          mainMenu.dataset.desktopMode = String(isDesktop);
+        }
+      };
+      syncMenuToViewport();
+      window.addEventListener('resize', syncMenuToViewport);
+      mainMenu.addEventListener('toggle', () => {
+        if (!mainMenu.open) {
+          mainMenu.querySelectorAll('.nav-work-menu[open]').forEach(submenu => { submenu.open = false; });
+        }
+      });
+    }
+
     document.addEventListener('pointerdown', event => {
       const menu = document.getElementById('mobile-nav-menu');
+      const workMenu = menu?.querySelector('.nav-work-menu');
+      if (workMenu?.open && !workMenu.contains(event.target)) workMenu.open = false;
       if (menu?.open && !menu.contains(event.target)) {
         this.closeMainNavigation();
       }
@@ -235,8 +262,191 @@ class SolarTrackingApp {
   }
 
   async loadInverterClaims() {
-    try { this.inverterClaims = (await this.requestJson('/api/inverter-claims')).claims || []; this.renderInverterClaims(); }
+    try {
+      const [claims, stock] = await Promise.all([this.requestJson('/api/inverter-claims'), this.requestJson('/api/device-inventory/inverter')]);
+      this.inverterClaims = claims.claims || [];
+      this.deviceInventory.inverter = stock.items || [];
+      this.renderInverterClaims();
+    }
     catch (error) { this.showToast(`โหลดรายการเคลมไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  async loadDeviceInventory() {
+    try {
+      const [inverters, batteries] = await Promise.all(['inverter', 'battery'].map(type => this.requestJson(`/api/device-inventory/${type}`)));
+      this.deviceInventory = { inverter: inverters.items || [], battery: batteries.items || [] };
+      this.renderDeviceInventoryDashboard();
+      this.renderDeviceInventory('inverter'); this.renderDeviceInventory('battery');
+    } catch (error) { this.showToast(`โหลดสต๊อกอุปกรณ์ไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  renderDeviceInventoryDashboard() {
+    for (const type of ['inverter', 'battery']) {
+      const items = this.deviceInventory[type] || [];
+      const counts = { total: items.length, warehouse: 0, issued: 0, damaged: 0 };
+      items.forEach(item => { if (['warehouse','issued','damaged'].includes(item.status)) counts[item.status] += 1; });
+      for (const [key, value] of Object.entries(counts)) {
+        const target = document.getElementById(`device-stat-${type}-${key}`);
+        if (target) target.textContent = value.toLocaleString();
+      }
+    }
+  }
+
+  renderDeviceInventory(type) {
+    const host = document.getElementById(`${type}-inventory-list`);
+    if (!host) return;
+    const query = (document.getElementById(`${type}-inventory-search`)?.value || '').trim().toLocaleLowerCase();
+    const items = (this.deviceInventory[type] || []).filter(item => !query || [item.model,item.serial_number,item.project_name,item.responsible].some(value => String(value || '').toLocaleLowerCase().includes(query)));
+    const count = document.getElementById(`${type}-stock-count`);
+    const inStockCount = (this.deviceInventory[type] || []).filter(item => item.status === 'warehouse').length;
+    this.renderDeviceInventoryDashboard();
+    if (count) count.textContent = inStockCount;
+    const modalCount = document.getElementById(`${type}-modal-stock-count`);
+    if (modalCount) modalCount.textContent = inStockCount;
+    if (!items.length) { host.innerHTML = '<div class="p-6 text-center text-xs text-slate-500">ไม่พบรายการอุปกรณ์</div>'; return; }
+    const labels = { warehouse: ['ในคลัง','bg-emerald-100 text-emerald-700'], issued: ['เบิกแล้ว','bg-sky-100 text-sky-700'], damaged: ['ชำรุด','bg-rose-100 text-rose-700'] };
+    const rows = items.map(item => {
+      const [label,badge] = labels[item.status] || ['ไม่ทราบสถานะ','bg-slate-100 text-slate-600'];
+      const actions = item.status === 'damaged'
+        ? `<button onclick="app.updateDeviceStatus('${type}',${Number(item.id)},'warehouse')" class="rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700">คืนเข้าคลัง</button>`
+        : `${item.status === 'warehouse' ? `<button onclick="app.openDeviceIssue('${type}',${Number(item.id)})" class="rounded-lg bg-blue-50 px-2 py-1.5 text-[11px] font-semibold text-blue-700">เบิก</button>` : `<button onclick="app.updateDeviceStatus('${type}',${Number(item.id)},'warehouse')" class="rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700">คืนคลัง</button>`}<button onclick="app.updateDeviceStatus('${type}',${Number(item.id)},'damaged')" class="rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-700">ชำรุด</button>`;
+      return `<tr class="border-b border-slate-100"><td class="whitespace-nowrap px-3 py-3 font-mono text-xs font-semibold">${this.escapeHtml(item.serial_number)}</td><td class="px-3 py-3 text-xs">${this.escapeHtml(item.model)}</td><td class="whitespace-nowrap px-3 py-3"><span class="rounded-full px-2 py-1 text-[10px] font-bold ${badge}">${label}</span></td><td class="px-3 py-3 text-xs">${this.escapeHtml(item.project_name || '-')}</td><td class="whitespace-nowrap px-3 py-3 text-right">${actions}</td></tr>`;
+    }).join('');
+    host.innerHTML = `<div class="device-inventory-table-shell"><table class="min-w-[650px] text-left"><thead class="bg-slate-50 text-[10px] font-bold text-slate-500"><tr><th class="px-3 py-3">Serial Number</th><th class="px-3 py-3">รุ่น</th><th class="px-3 py-3">สถานะ</th><th class="px-3 py-3">โครงการ</th><th class="px-3 py-3 text-right">จัดการ</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+
+  openDeviceInventory(type) {
+    const modal = document.getElementById(`${type}-stock-modal`);
+    if (!modal) return;
+    this.renderDeviceInventory(type);
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    this.refreshIcons();
+  }
+
+  async addDeviceStock(event, type) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const model = form.elements.model.value.trim();
+    const serials = form.elements.serials.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+    try {
+      const result = await this.requestJson(`/api/device-inventory/${type}`, { method: 'POST', body: { model, serials } });
+      form.reset(); await this.loadDeviceInventory(); this.showToast(`รับเข้าสต๊อก ${result.added} รายการแล้ว`, 'success');
+    } catch (error) { this.showToast(`รับเข้าสต๊อกไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  openDeviceIssue(type, id) {
+    document.getElementById('device-issue-type').value = type;
+    document.getElementById('device-issue-id').value = id;
+    document.getElementById('device-issue-project').value = '';
+    document.getElementById('device-issue-responsible').value = '';
+    document.getElementById('device-issue-date').value = new Date().toISOString().slice(0,10);
+    this.openEntryModal('device-issue-modal');
+  }
+
+  async submitDeviceIssue(event) {
+    event.preventDefault();
+    const type = document.getElementById('device-issue-type').value;
+    const id = document.getElementById('device-issue-id').value;
+    try {
+      await this.requestJson(`/api/device-inventory/${type}/${id}`, { method: 'PUT', body: { status: 'issued', project_name: document.getElementById('device-issue-project').value, responsible: document.getElementById('device-issue-responsible').value, issued_at: document.getElementById('device-issue-date').value } });
+      this.closeEntryModal('device-issue-modal'); await this.loadDeviceInventory(); this.showToast('บันทึกการเบิกอุปกรณ์แล้ว', 'success');
+    } catch (error) { this.showToast(`เบิกอุปกรณ์ไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  async updateDeviceStatus(type, id, status) {
+    const action = status === 'damaged' ? 'ทำเครื่องหมายชำรุด' : 'คืนเข้าคลัง';
+    if (!window.confirm(`ยืนยัน${action}?`)) return;
+    try { await this.requestJson(`/api/device-inventory/${type}/${id}`, { method: 'PUT', body: { status } }); await this.loadDeviceInventory(); this.showToast(`อัปเดตสถานะแล้ว`, 'success'); }
+    catch (error) { this.showToast(`อัปเดตสถานะไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  async loadBatteryClaims() {
+    try {
+      const [claims, stock] = await Promise.all([this.requestJson('/api/battery-claims'), this.requestJson('/api/device-inventory/battery')]);
+      this.batteryClaims = claims.claims || []; this.deviceInventory.battery = stock.items || []; this.renderBatteryClaims();
+    } catch (error) { this.showToast(`โหลดรายการเคลมแบตเตอรี่ไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  renderBatteryClaims() {
+    const host = document.getElementById('battery-claims-list'); if (!host) return;
+    const query = (document.getElementById('battery-claim-search')?.value || '').trim().toLocaleLowerCase();
+    const labels = { sent:'ส่งเคลมแล้ว',checking:'กำลังตรวจสอบ',repairing:'กำลังซ่อม',replacement:'รอเปลี่ยนแบตเตอรี่',resolved:'ดำเนินการเสร็จแล้ว' };
+    const rows = this.batteryClaims.filter(item => [item.model,item.serial_number,item.project_name,item.contact_person,item.tracking_number,item.status].some(value => String(value || '').toLocaleLowerCase().includes(query)));
+    host.innerHTML = rows.length ? rows.map(item => `<article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-wrap items-start justify-between gap-3"><div class="min-w-0"><h3 class="font-bold text-slate-900">${this.escapeHtml(item.model)} <span class="font-mono text-sm text-slate-500">${this.escapeHtml(item.serial_number)}</span></h3><p class="mt-1 text-sm text-slate-600">${this.escapeHtml(item.project_name)} · ส่งเคลม ${this.escapeHtml(this.formatThaiDate(item.sent_at))} · ผู้รับเรื่อง ${this.escapeHtml(item.contact_person)}</p>${item.inventory_id ? '<p class="mt-1 text-xs font-semibold text-emerald-700">เชื่อมโยงกับแบตเตอรี่ในสต๊อก</p>' : '<p class="mt-1 text-xs text-slate-500">บันทึกเคลมโดยไม่เชื่อมกับสต๊อก</p>'}${item.tracking_number ? `<p class="mt-1 text-xs text-slate-600">เลขพัสดุ: ${this.escapeHtml(item.tracking_number)}</p>` : ''}${item.result ? `<p class="mt-2 whitespace-pre-wrap text-sm text-slate-700">${this.escapeHtml(item.result)}</p>` : ''}</div><div class="flex items-center gap-2"><span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">${labels[item.status] || labels.sent}</span><button onclick="app.editBatteryClaim(${Number(item.id)})" class="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">แก้ไข</button><button onclick="app.deleteBatteryClaim(${Number(item.id)})" class="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">ลบ</button></div></div></article>`).join('') : '<div class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">ยังไม่มีรายการเคลมแบตเตอรี่</div>';
+    this.refreshIcons();
+  }
+
+  newBatteryClaim() {
+    document.querySelector('#battery-claim-modal form')?.reset();
+    ['battery-claim-id','battery-claim-model','battery-claim-serial','battery-claim-project','battery-claim-date','battery-claim-contact','battery-claim-tracking','battery-claim-result'].forEach(id => { const el=document.getElementById(id); if(el) el.value=''; });
+    document.getElementById('battery-claim-proof-preview').textContent='';
+    document.getElementById('battery-claim-model').readOnly=false;
+    document.getElementById('battery-claim-serial').readOnly=false;
+    document.getElementById('battery-claim-status').value='sent';
+    document.getElementById('battery-claim-date').value=new Date().toISOString().slice(0,10);
+    document.getElementById('battery-claim-proof-remove').checked=false;
+    this.populateBatteryClaimStock();
+    document.getElementById('battery-claim-modal-title').textContent='บันทึกการส่งแบตเตอรี่เคลม';
+    this.openEntryModal('battery-claim-modal');
+  }
+
+  populateBatteryClaimStock(selectedId = '') {
+    const select=document.getElementById('battery-claim-inventory'); if(!select) return;
+    select.innerHTML='<option value="">กรอกรายการเคลมใหม่</option>'+(this.deviceInventory.battery||[]).map(item=>`<option value="${Number(item.id)}">${this.escapeHtml(item.serial_number)} · ${this.escapeHtml(item.model)} (${item.status==='warehouse'?'ในคลัง':item.status==='issued'?'เบิกแล้ว':'ชำรุด'})</option>`).join('');
+    select.value=selectedId ? String(selectedId) : '';
+    this.selectBatteryClaimAsset();
+  }
+
+  selectBatteryClaimAsset() {
+    const selected=document.getElementById('battery-claim-inventory')?.value;
+    const item=(this.deviceInventory.battery||[]).find(row=>Number(row.id)===Number(selected));
+    const model=document.getElementById('battery-claim-model'); const serial=document.getElementById('battery-claim-serial');
+    if(model){model.value=item?.model||'';model.readOnly=!!item;}
+    if(serial){serial.value=item?.serial_number||'';serial.readOnly=!!item;}
+  }
+
+  editBatteryClaim(id) {
+    const item=this.batteryClaims.find(row=>Number(row.id)===Number(id)); if(!item)return;
+    document.getElementById('battery-claim-id').value=item.id;
+    document.getElementById('battery-claim-model').value=item.model; document.getElementById('battery-claim-serial').value=item.serial_number;
+    document.getElementById('battery-claim-model').readOnly=!!item.inventory_id; document.getElementById('battery-claim-serial').readOnly=!!item.inventory_id;
+    for(const [field,key] of [['project','project_name'],['date','sent_at'],['contact','contact_person'],['tracking','tracking_number'],['result','result'],['status','status'],['courier','courier']]) document.getElementById(`battery-claim-${field}`).value=item[key]||'';
+    document.getElementById('battery-claim-proof').value=''; document.getElementById('battery-claim-proof-remove').checked=false;
+    this.populateBatteryClaimStock(item.inventory_id); this.renderBatteryClaimProofPreview(item.shipping_proof);
+    document.getElementById('battery-claim-id').value=item.id; document.getElementById('battery-claim-modal-title').textContent='แก้ไขรายการเคลมแบตเตอรี่';
+    this.openEntryModal('battery-claim-modal');
+  }
+
+  renderBatteryClaimProofPreview(proof) {
+    const host=document.getElementById('battery-claim-proof-preview'); if(!host)return;
+    if(proof===undefined){ const id=document.getElementById('battery-claim-id')?.value; proof=this.batteryClaims.find(item=>String(item.id)===id)?.shipping_proof||null; }
+    const file=document.getElementById('battery-claim-proof')?.files?.[0];
+    if(file)host.textContent=`ไฟล์ใหม่: ${file.name}`;
+    else if(proof?.data)host.innerHTML=`<span class="text-slate-600">แนบอยู่: ${this.escapeHtml(proof.name||'ไฟล์แนบ')}</span> <button type="button" onclick="app.clearBatteryClaimProof()" class="font-semibold text-rose-700 underline">ลบไฟล์</button>`;
+    else host.textContent='';
+  }
+
+  clearBatteryClaimProof() { document.getElementById('battery-claim-proof-remove').checked=true; this.renderBatteryClaimProofPreview(); }
+
+  async saveBatteryClaimForm(event) {
+    event.preventDefault();
+    const id=document.getElementById('battery-claim-id').value; const file=document.getElementById('battery-claim-proof').files?.[0];
+    const allowed=['image/jpeg','image/png','image/webp','application/pdf'];
+    if(file&&(!allowed.includes(file.type)||file.size>1024*1024))return this.showToast('แนบได้เฉพาะ JPG, PNG, WebP หรือ PDF ขนาดไม่เกิน 1 MB','error');
+    try {
+      const old=this.batteryClaims.find(item=>String(item.id)===id)?.shipping_proof||null;
+      const proof=file?{name:file.name,type:file.type,data:await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('อ่านไฟล์แนบไม่สำเร็จ'));reader.readAsDataURL(file);})}:(document.getElementById('battery-claim-proof-remove').checked?null:old);
+      const body={inventory_id:document.getElementById('battery-claim-inventory').value||null,model:document.getElementById('battery-claim-model').value,serial_number:document.getElementById('battery-claim-serial').value,project_name:document.getElementById('battery-claim-project').value,sent_at:document.getElementById('battery-claim-date').value,contact_person:document.getElementById('battery-claim-contact').value,courier:document.getElementById('battery-claim-courier').value,tracking_number:document.getElementById('battery-claim-tracking').value,status:document.getElementById('battery-claim-status').value,result:document.getElementById('battery-claim-result').value,shipping_proof:proof};
+      await this.requestJson(id?`/api/battery-claims/${encodeURIComponent(id)}`:'/api/battery-claims',{method:id?'PUT':'POST',body});
+      this.closeEntryModal('battery-claim-modal'); await this.loadBatteryClaims(); this.showToast('บันทึกรายการเคลมแบตเตอรี่แล้ว','success');
+    } catch(error){this.showToast(`บันทึกไม่สำเร็จ: ${error.message}`,'error');}
+  }
+
+  async deleteBatteryClaim(id) {
+    if(!window.confirm('ยืนยันลบรายการเคลมแบตเตอรี่นี้?'))return;
+    try{await this.requestJson(`/api/battery-claims/${encodeURIComponent(id)}`,{method:'DELETE'});await this.loadBatteryClaims();this.showToast('ลบรายการเคลมแล้ว','success');}
+    catch(error){this.showToast(`ลบไม่สำเร็จ: ${error.message}`,'error');}
   }
 
   openEntryModal(id) {
@@ -260,7 +470,7 @@ class SolarTrackingApp {
     const labels = { sent: 'ส่งเคลมแล้ว', checking: 'กำลังตรวจสอบ', repairing: 'กำลังซ่อม', replacement: 'รอเปลี่ยนเครื่อง', resolved: 'ดำเนินการเสร็จแล้ว' };
     const claims = this.inverterClaims.filter(item => [item.model,item.serial_number,item.project_name,item.contact_person,item.tracking_number,item.courier,item.status,item.result].some(value => String(value || '').toLocaleLowerCase().includes(query)));
     const courierNames = { flash: 'Flash Express', jt: 'J&T Express', 'thailand-post': 'ไปรษณีย์ไทย' };
-    host.innerHTML = claims.length ? claims.map(item => `<article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-wrap items-start justify-between gap-3"><div><div class="font-bold text-slate-900">${this.escapeHtml(item.model)} <span class="font-mono text-sm text-slate-500">${this.escapeHtml(item.serial_number)}</span></div><div class="mt-1 text-sm text-slate-600">${this.escapeHtml(item.project_name)} · ส่งเคลม ${this.escapeHtml(this.formatThaiDate(item.sent_at))}</div><div class="mt-1 text-sm text-slate-600">ผู้รับเรื่อง: ${this.escapeHtml(item.contact_person)}</div>${item.tracking_number ? `<div class="mt-1 text-sm text-slate-600">${this.escapeHtml(courierNames[item.courier] ? `ขนส่ง: ${courierNames[item.courier]} · ` : '')}เลขพัสดุ: <span class="font-mono font-semibold">${this.escapeHtml(item.tracking_number)}</span></div>` : ''}${item.shipping_proof?.data ? `<div class="mt-1 text-xs text-slate-500">แนบหลักฐาน: ${this.escapeHtml(item.shipping_proof.name || 'ไฟล์แนบ')}</div>` : ''}${item.result ? `<p class="mt-2 whitespace-pre-wrap text-sm text-slate-700">${this.escapeHtml(item.result)}</p>` : ''}</div><div class="flex items-center gap-2"><span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">${labels[item.status] || labels.sent}</span><button onclick="app.openInverterClaimDetails(${Number(item.id)})" class="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">ดูข้อมูล</button><button onclick="app.editInverterClaim(${Number(item.id)})" class="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">แก้ไข</button><button onclick="app.deleteInverterClaim(${Number(item.id)})" class="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">ลบ</button></div></div></article>`).join('') : '<div class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">ยังไม่มีรายการเคลม</div>';
+    host.innerHTML = claims.length ? claims.map(item => `<article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div class="flex flex-wrap items-start justify-between gap-3"><div><div class="font-bold text-slate-900">${this.escapeHtml(item.model)} <span class="font-mono text-sm text-slate-500">${this.escapeHtml(item.serial_number)}</span></div><div class="mt-1 text-sm text-slate-600">${this.escapeHtml(item.project_name)} · ส่งเคลม ${this.escapeHtml(this.formatThaiDate(item.sent_at))}</div><div class="mt-1 text-sm text-slate-600">ผู้รับเรื่อง: ${this.escapeHtml(item.contact_person)}</div>${item.inventory_id ? '<div class="mt-1 text-xs font-semibold text-blue-700">เชื่อมโยงกับอินเวอร์เตอร์ในสต๊อก</div>' : '<div class="mt-1 text-xs text-slate-500">รายการเคลมที่ไม่ได้เชื่อมกับสต๊อก</div>'}${item.tracking_number ? `<div class="mt-1 text-sm text-slate-600">${this.escapeHtml(courierNames[item.courier] ? `ขนส่ง: ${courierNames[item.courier]} · ` : '')}เลขพัสดุ: <span class="font-mono font-semibold">${this.escapeHtml(item.tracking_number)}</span></div>` : ''}${item.shipping_proof?.data ? `<div class="mt-1 text-xs text-slate-500">แนบหลักฐาน: ${this.escapeHtml(item.shipping_proof.name || 'ไฟล์แนบ')}</div>` : ''}${item.result ? `<p class="mt-2 whitespace-pre-wrap text-sm text-slate-700">${this.escapeHtml(item.result)}</p>` : ''}</div><div class="flex items-center gap-2"><span class="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">${labels[item.status] || labels.sent}</span><button onclick="app.openInverterClaimDetails(${Number(item.id)})" class="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">ดูข้อมูล</button><button onclick="app.editInverterClaim(${Number(item.id)})" class="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold">แก้ไข</button><button onclick="app.deleteInverterClaim(${Number(item.id)})" class="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">ลบ</button></div></div></article>`).join('') : '<div class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">ยังไม่มีรายการเคลม</div>';
     this.refreshIcons();
   }
 
@@ -296,13 +506,32 @@ class SolarTrackingApp {
     document.getElementById('inverter-claim-date').value = new Date().toISOString().slice(0,10);
     document.getElementById('inverter-claim-status').value = 'sent';
     document.getElementById('inverter-claim-proof-remove').checked = false;
+    this.populateInverterClaimStock();
     this.renderInverterClaimProofPreview(null);
     setTimeout(() => document.getElementById('inverter-claim-model')?.focus(), 0);
+  }
+
+  populateInverterClaimStock(selectedId = '') {
+    const select = document.getElementById('inverter-claim-inventory');
+    if (!select) return;
+    select.innerHTML = '<option value="">กรอกรายการเคลมใหม่</option>' + (this.deviceInventory.inverter || []).map(item => `<option value="${Number(item.id)}">${this.escapeHtml(item.serial_number)} · ${this.escapeHtml(item.model)} (${item.status === 'warehouse' ? 'ในคลัง' : item.status === 'issued' ? 'เบิกแล้ว' : 'ชำรุด'})</option>`).join('');
+    select.value = selectedId ? String(selectedId) : '';
+    this.selectInverterClaimAsset();
+  }
+
+  selectInverterClaimAsset() {
+    const selected = document.getElementById('inverter-claim-inventory')?.value;
+    const item = (this.deviceInventory.inverter || []).find(row => Number(row.id) === Number(selected));
+    const model = document.getElementById('inverter-claim-model');
+    const serial = document.getElementById('inverter-claim-serial');
+    if (model) { model.value = item?.model || ''; model.readOnly = !!item; }
+    if (serial) { serial.value = item?.serial_number || ''; serial.readOnly = !!item; }
   }
 
   editInverterClaim(id) {
     const item = this.inverterClaims.find(row => Number(row.id) === Number(id)); if (!item) return;
     this.newInverterClaim();
+    this.populateInverterClaimStock(item.inventory_id);
     for (const [field,key] of [['id','id'],['model','model'],['serial','serial_number'],['project','project_name'],['date','sent_at'],['contact','contact_person'],['tracking','tracking_number'],['courier','courier'],['status','status'],['result','result']]) document.getElementById(`inverter-claim-${field}`).value = item[key] || '';
     this.renderInverterClaimProofPreview(item.shipping_proof);
   }
@@ -338,7 +567,7 @@ class SolarTrackingApp {
     try {
       const previousProof = this.inverterClaims.find(item => String(item.id) === id)?.shipping_proof || null;
       const shipping_proof = file ? { name: file.name, type: file.type, data: await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('อ่านไฟล์แนบไม่สำเร็จ')); reader.readAsDataURL(file); }) } : (document.getElementById('inverter-claim-proof-remove').checked ? null : previousProof);
-      const body = { model: document.getElementById('inverter-claim-model').value, serial_number: document.getElementById('inverter-claim-serial').value, project_name: document.getElementById('inverter-claim-project').value, sent_at: document.getElementById('inverter-claim-date').value, contact_person: document.getElementById('inverter-claim-contact').value, tracking_number: document.getElementById('inverter-claim-tracking').value, courier: document.getElementById('inverter-claim-courier').value, shipping_proof, status: document.getElementById('inverter-claim-status').value, result: document.getElementById('inverter-claim-result').value };
+      const body = { inventory_id: document.getElementById('inverter-claim-inventory')?.value || null, model: document.getElementById('inverter-claim-model').value, serial_number: document.getElementById('inverter-claim-serial').value, project_name: document.getElementById('inverter-claim-project').value, sent_at: document.getElementById('inverter-claim-date').value, contact_person: document.getElementById('inverter-claim-contact').value, tracking_number: document.getElementById('inverter-claim-tracking').value, courier: document.getElementById('inverter-claim-courier').value, shipping_proof, status: document.getElementById('inverter-claim-status').value, result: document.getElementById('inverter-claim-result').value };
       await this.requestJson(id ? `/api/inverter-claims/${encodeURIComponent(id)}` : '/api/inverter-claims', { method: id ? 'PUT' : 'POST', body }); this.closeInverterClaimForm(); await this.loadInverterClaims(); this.showToast('บันทึกรายการเคลมแล้ว', 'success');
     }
     catch (error) { this.showToast(`บันทึกไม่สำเร็จ: ${error.message}`, 'error'); }
@@ -453,7 +682,7 @@ class SolarTrackingApp {
 
   showView(viewId) {
     this.closeMainNavigation();
-    const views = ['dashboard', 'warehouse', 'field', 'form', 'success', 'database', 'settings', 'dongle', 'ct', 'equipment', 'inverter-claims'];
+    const views = ['dashboard', 'warehouse', 'field', 'form', 'success', 'database', 'settings', 'dongle', 'ct', 'equipment', 'inverter-claims', 'device-inventory', 'battery-claims'];
     views.forEach(v => {
       const el = document.getElementById(`view-${v}`);
       if (el) {
@@ -482,6 +711,10 @@ class SolarTrackingApp {
       this.populateDbProjectDropdowns().then(() => this.loadEquipmentData());
     } else if (viewId === 'inverter-claims') {
       this.populateDbProjectDropdowns().then(() => this.loadInverterClaims());
+    } else if (viewId === 'device-inventory') {
+      this.populateDbProjectDropdowns().then(() => this.loadDeviceInventory());
+    } else if (viewId === 'battery-claims') {
+      this.populateDbProjectDropdowns().then(() => this.loadBatteryClaims());
     } else if (viewId === 'settings') {
       appSettings.renderSettingsView();
     }
@@ -489,7 +722,10 @@ class SolarTrackingApp {
 
   closeMainNavigation() {
     const menu = document.getElementById('mobile-nav-menu');
-    if (menu?.open) menu.open = false;
+    menu?.querySelectorAll('.nav-work-menu[open]').forEach(submenu => { submenu.open = false; });
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      if (menu?.open) menu.open = false;
+    }
   }
 
   updateNavButtons(viewId) {
@@ -900,7 +1136,7 @@ class SolarTrackingApp {
         panel_index: isWarehouse ? 0 : ((parseInt(this.getFormElement('input-index')?.value, 10) || 0) + index),
         brand_model: isWarehouse ? (brandModel || this.getDefaultBrand()) : selectedStockPanels[index].brand_model,
         wattage: isWarehouse ? wattage : (Number(selectedStockPanels[index].wattage) || wattage),
-        status: isWarehouse ? 'warehouse' : 'installing',
+        status: isWarehouse ? 'warehouse' : this.getStatusRadio(),
         technician_name: this.getFormElement('input-technician')?.value.trim() || appSettings.getDefaultTechnician() || (isWarehouse ? 'Warehouse staff' : 'Field technician'),
         gps_lat: isWarehouse ? null : (parseFloat(this.getFormElement('input-lat')?.value) || null),
         gps_lng: isWarehouse ? null : (parseFloat(this.getFormElement('input-lng')?.value) || null),
@@ -1021,6 +1257,7 @@ class SolarTrackingApp {
       }
 
       this.renderStats(stats);
+      this.loadSystemOverview();
       this.dashboardRecordsTotal = Number(panelsData.total) || 0;
       const pageCount = Math.max(1, Math.ceil(this.dashboardRecordsTotal / this.dashboardPageSize));
       if (this.dashboardPage > pageCount) {
@@ -1040,7 +1277,33 @@ class SolarTrackingApp {
     document.getElementById('stat-warehouse').textContent = (stats.warehouse || 0).toLocaleString();
     document.getElementById('stat-installing').textContent = (stats.installing || 0).toLocaleString();
     document.getElementById('stat-installed').textContent = (stats.installed || 0).toLocaleString();
+    const damaged = document.getElementById('stat-damaged');
+    if (damaged) damaged.textContent = (stats.damaged || 0).toLocaleString();
     document.getElementById('stat-projects').textContent = (stats.projects || 0).toLocaleString();
+    const projectOverview = document.getElementById('stat-projects-overview');
+    if (projectOverview) projectOverview.textContent = (stats.projects || 0).toLocaleString();
+  }
+
+  async loadSystemOverview() {
+    const targets = [
+      ['claims', '/api/inverter-claims', 'claims'],
+      ['equipment', '/api/equipment', 'equipment'],
+      ['dongles', '/api/dongles', 'dongles'],
+      ['cts', '/api/cts', 'cts']
+    ];
+    await Promise.all(targets.map(async ([id, path, key]) => {
+      const element = document.getElementById(`stat-${id}`);
+      if (!element) return;
+      try {
+        const result = this.isMockMode
+          ? { [key]: JSON.parse(localStorage.getItem(`solartrack_${key}`) || '[]') }
+          : await this.requestJson(path);
+        const records = Array.isArray(result[key]) ? result[key] : [];
+        element.textContent = records.length.toLocaleString();
+      } catch {
+        element.textContent = '—';
+      }
+    }));
   }
 
   async openWarehouseModelStockModal() {
@@ -1223,6 +1486,7 @@ class SolarTrackingApp {
       const current = select.value;
       const models = [...new Set(panels.map(panel => String(panel.brand_model || '').trim()).filter(Boolean))]
         .sort((a, b) => a.localeCompare(b, 'th'));
+      this.availablePanelModels = models;
       select.innerHTML = '<option value="all">ทุกรุ่นแผง</option>' + models
         .map(model => `<option value="${this.escapeHtml(model)}">${this.escapeHtml(model)}</option>`).join('');
       if (models.includes(current)) select.value = current;
@@ -1625,7 +1889,12 @@ class SolarTrackingApp {
 
     this.switchManualTab('single');
     this.updateWarehouseStockDatalist();
-    document.getElementById('modal-manual').classList.remove('hidden');
+    // Close the warehouse view overlay before presenting its manual-entry dialog.
+    if (isWarehouse && this.currentView === 'warehouse') this.showView('dashboard');
+    const manualModal = document.getElementById('modal-manual');
+    // Keep this overlay outside animated view panels, which create stacking contexts.
+    if (manualModal.parentElement !== document.body) document.body.appendChild(manualModal);
+    manualModal.classList.remove('hidden');
 
     const inp = document.getElementById('manual-serial-input');
     inp.value = '';
@@ -2504,14 +2773,20 @@ class SolarTrackingApp {
 
       if (info) {
         const engineBadge = document.getElementById('db-engine-badge');
+        const totalMetric = document.getElementById('db-metric-total');
+        const sizeMetric = document.getElementById('db-metric-size');
+        const installedMetric = document.getElementById('db-metric-installed');
+        const timeMetric = document.getElementById('db-metric-time');
+        const stats = info.stats || {};
         if (engineBadge) engineBadge.textContent = info.engine;
-        document.getElementById('db-metric-total').textContent = (info.stats.total || 0).toLocaleString();
-        document.getElementById('db-metric-size').textContent = info.fileSizeFormatted || '0 KB';
-        document.getElementById('db-metric-installed').textContent = (info.stats.installed || 0).toLocaleString();
-        document.getElementById('db-metric-time').textContent = this.formatDateTime(info.lastModified);
+        if (totalMetric) totalMetric.textContent = (stats.total || 0).toLocaleString();
+        if (sizeMetric) sizeMetric.textContent = info.fileSizeFormatted || '0 KB';
+        if (installedMetric) installedMetric.textContent = (stats.installed || 0).toLocaleString();
+        if (timeMetric) timeMetric.textContent = this.formatDateTime(info.lastModified);
       }
 
       await this.populateDbProjectDropdowns();
+      await this.populateDbModelDropdown();
       this.switchDbTab(this.dbCurrentTab || 'records');
     } catch (e) {
       console.warn('Error loading DB studio data:', e);
@@ -2544,9 +2819,13 @@ class SolarTrackingApp {
     const dongleProjectSelect = document.getElementById('dongle-issue-project');
     const ctProjectSelect = document.getElementById('ct-issue-project');
     const inverterClaimProject = document.getElementById('inverter-claim-project');
+    const batteryClaimProject = document.getElementById('battery-claim-project');
+    const deviceIssueProject = document.getElementById('device-issue-project');
 
     const optionsHtml = projects.map(p => `<option value="${this.escapeHtml(p)}">${this.escapeHtml(p)}</option>`).join('');
     if (inverterClaimProject) inverterClaimProject.innerHTML = `<option value="">เลือกโครงการ</option>` + optionsHtml;
+    if (batteryClaimProject) batteryClaimProject.innerHTML = `<option value="">เลือกโครงการ</option>` + optionsHtml;
+    if (deviceIssueProject) deviceIssueProject.innerHTML = `<option value="">เลือกโครงการ</option>` + optionsHtml;
 
     if (filterSelect) {
       filterSelect.innerHTML = `<option value="all">ทุกโครงการ (${projects.length})</option>` + optionsHtml;
@@ -2561,6 +2840,28 @@ class SolarTrackingApp {
     if (ctProjectSelect) ctProjectSelect.innerHTML = `<option value="">-- เลือกโครงการ --</option>` + optionsHtml;
     if (dongleProjectSelect) {
       dongleProjectSelect.innerHTML = `<option value="">-- เลือกโครงการ --</option>` + optionsHtml;
+    }
+  }
+
+  async populateDbModelDropdown() {
+    const select = document.getElementById('db-filter-model');
+    if (!select) return;
+    try {
+      if (!Array.isArray(this.availablePanelModels)) {
+        const panels = this.isMockMode
+          ? this.getMockPanels()
+          : (await this.requestJson('/api/panels?limit=50000')).data || [];
+        this.availablePanelModels = [...new Set(panels.map(panel => String(panel.brand_model || '').trim()).filter(Boolean))]
+          .sort((a, b) => a.localeCompare(b, 'th'));
+      }
+      const current = this.dbFilters.model || select.value;
+      const models = this.availablePanelModels;
+      select.innerHTML = `<option value="all">ทุกรุ่นแผง (${models.length})</option>` + models
+        .map(model => `<option value="${this.escapeHtml(model)}">${this.escapeHtml(model)}</option>`).join('');
+      select.value = models.includes(current) ? current : 'all';
+      this.dbFilters.model = select.value;
+    } catch (error) {
+      console.warn('Failed loading panel models for database filter:', error);
     }
   }
 
@@ -2635,9 +2936,9 @@ class SolarTrackingApp {
         <td class="px-4 py-3 text-right whitespace-nowrap">${actions}</td>
       </tr>`;
     }).join('');
-    container.innerHTML = `<table class="w-full min-w-[900px] text-left"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500"><tr>
+    container.innerHTML = `<div class="ct-inventory-table-shell"><table class="min-w-[900px] text-left"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500"><tr>
       <th class="px-4 py-3">Serial Number</th><th class="px-4 py-3">รุ่น</th><th class="px-4 py-3">อัตราส่วน</th><th class="px-4 py-3">สถานะ</th><th class="px-4 py-3">โครงการล่าสุด</th><th class="px-4 py-3">ผู้รับผิดชอบ</th><th class="px-4 py-3">วันที่เบิกล่าสุด</th><th class="px-4 py-3 text-right">จัดการ</th>
-    </tr></thead><tbody>${rows}</tbody></table>`;
+    </tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
   async addCtsToStock(event) {
@@ -2819,7 +3120,7 @@ class SolarTrackingApp {
         </tr>`;
     }).join('');
     container.innerHTML = `
-      <table class="w-full min-w-[760px] text-left">
+      <div class="dongle-inventory-table-shell"><table class="dongle-inventory-table min-w-[900px] text-left">
         <thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wide text-slate-500">
           <tr>
             <th class="px-4 py-3">Serial Number</th>
@@ -2832,7 +3133,7 @@ class SolarTrackingApp {
           </tr>
         </thead>
         <tbody>${rows}</tbody>
-      </table>`;
+      </table></div>`;
     this.refreshIcons();
   }
 
@@ -2989,18 +3290,49 @@ class SolarTrackingApp {
 
   handleDbFilterChange() {
     this.dbFilters.search = document.getElementById('db-filter-search').value.trim();
+    this.dbFilters.model = document.getElementById('db-filter-model').value;
     this.dbFilters.project = document.getElementById('db-filter-project').value;
     this.dbFilters.status = document.getElementById('db-filter-status').value;
     this.dbFilters.received_from = document.getElementById('db-filter-received-from').value;
     this.dbFilters.received_to = document.getElementById('db-filter-received-to').value;
     this.dbFilters.moved_from = document.getElementById('db-filter-moved-from').value;
     this.dbFilters.moved_to = document.getElementById('db-filter-moved-to').value;
+    this.dbPage = 1;
+    this.selectedIds.clear();
+    this.updateBatchBar();
+    clearTimeout(this.dbFilterTimer);
+    this.dbFilterTimer = setTimeout(() => this.loadDbRecords(), 180);
+  }
+
+  clearDbFilters() {
+    const values = {
+      'db-filter-search': '',
+      'db-filter-model': 'all',
+      'db-filter-project': 'all',
+      'db-filter-status': 'all',
+      'db-filter-received-from': '',
+      'db-filter-received-to': '',
+      'db-filter-moved-from': '',
+      'db-filter-moved-to': ''
+    };
+    Object.entries(values).forEach(([id, value]) => {
+      const control = document.getElementById(id);
+      if (control) control.value = value;
+    });
+    this.dbPage = 1;
+    this.handleDbFilterChange();
+  }
+
+  changeDbPage(direction) {
+    const pageCount = Math.max(1, Math.ceil(this.dbRecordsTotal / this.dbPageSize));
+    this.dbPage = Math.max(1, Math.min(pageCount, this.dbPage + direction));
     this.loadDbRecords();
   }
 
   async loadDbRecords() {
     try {
       let panels = [];
+      let total = 0;
       if (this.isMockMode) {
         panels = this.getMockPanels();
         if (this.dbFilters.search) {
@@ -3008,6 +3340,7 @@ class SolarTrackingApp {
           panels = panels.filter(p =>
             (p.serial_number && p.serial_number.toLowerCase().includes(q)) ||
             (p.project_name && p.project_name.toLowerCase().includes(q)) ||
+            (p.brand_model && p.brand_model.toLowerCase().includes(q)) ||
             (p.inverter && p.inverter.toLowerCase().includes(q)) ||
             (p.string_name && p.string_name.toLowerCase().includes(q)) ||
             (p.technician_name && p.technician_name.toLowerCase().includes(q))
@@ -3019,19 +3352,40 @@ class SolarTrackingApp {
         if (this.dbFilters.status && this.dbFilters.status !== 'all') {
           panels = panels.filter(p => p.status === this.dbFilters.status);
         }
+        if (this.dbFilters.model && this.dbFilters.model !== 'all') {
+          panels = panels.filter(p => (p.brand_model || '').trim() === this.dbFilters.model);
+        }
         if (this.dbFilters.received_from) panels = panels.filter(p => this.getBangkokDateKey(p.created_at) >= this.dbFilters.received_from);
         if (this.dbFilters.received_to) panels = panels.filter(p => this.getBangkokDateKey(p.created_at) <= this.dbFilters.received_to);
         const movedDate = panel => panel.moved_at || (panel.status !== 'warehouse' ? panel.updated_at : '');
         if (this.dbFilters.moved_from) panels = panels.filter(p => this.getBangkokDateKey(movedDate(p)) >= this.dbFilters.moved_from);
         if (this.dbFilters.moved_to) panels = panels.filter(p => this.getBangkokDateKey(movedDate(p)) <= this.dbFilters.moved_to);
+        total = panels.length;
+        panels = panels.slice((this.dbPage - 1) * this.dbPageSize, this.dbPage * this.dbPageSize);
       } else {
         const query = new URLSearchParams(this.dbFilters);
-        const res = await fetch(`/api/panels?${query.toString()}&limit=200`);
+        const offset = (this.dbPage - 1) * this.dbPageSize;
+        const res = await fetch(`/api/panels?${query.toString()}&limit=${this.dbPageSize}&offset=${offset}`);
         const json = await res.json();
         panels = json.data || [];
+        total = Number(json.total) || 0;
       }
 
       this.cachedDbPanels = panels;
+      this.dbRecordsTotal = total;
+      const pageCount = Math.max(1, Math.ceil(total / this.dbPageSize));
+      if (this.dbPage > pageCount) {
+        this.dbPage = pageCount;
+        return this.loadDbRecords();
+      }
+      const first = total ? (this.dbPage - 1) * this.dbPageSize + 1 : 0;
+      const last = Math.min(this.dbPage * this.dbPageSize, total);
+      const count = document.getElementById('db-record-count');
+      if (count) count.textContent = `แสดง ${first.toLocaleString()}–${last.toLocaleString()} จาก ${total.toLocaleString()} รายการ`;
+      const pagination = document.getElementById('db-records-pagination');
+      if (pagination) {
+        pagination.innerHTML = `<span>หน้า ${this.dbPage.toLocaleString()} / ${pageCount.toLocaleString()}</span><div class="flex gap-2"><button type="button" onclick="app.changeDbPage(-1)" ${this.dbPage <= 1 ? 'disabled' : ''} class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">ก่อนหน้า</button><button type="button" onclick="app.changeDbPage(1)" ${this.dbPage >= pageCount ? 'disabled' : ''} class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-40">ถัดไป</button></div>`;
+      }
       this.renderDbRecords(panels);
     } catch (e) {
       console.error('Failed loading DB records:', e);
@@ -4189,11 +4543,13 @@ class SolarTrackingApp {
 let app;
 async function initializeSolarApp() {
   const viewFragments = [
-    { mountId: 'database-view-mount', file: 'database-view.html', viewId: 'view-database', label: 'ตารางข้อมูล' },
+    { mountId: 'database-view-mount', file: 'database-view.html?v=filter-layout-1', viewId: 'view-database', label: 'ตารางข้อมูล' },
     { mountId: 'dongle-view-mount', file: 'dongle-view.html', viewId: 'view-dongle', label: 'สต๊อกดองเกิ้ล' },
     { mountId: 'ct-view-mount', file: 'ct-view.html', viewId: 'view-ct', label: 'จัดการ CT' },
     { mountId: 'equipment-view-mount', file: 'equipment-view.html', viewId: 'view-equipment', label: 'ทะเบียนเครื่องมือช่าง' },
-    { mountId: 'inverter-claims-view-mount', file: 'inverter-claims-view.html?v=claim-details-1', viewId: 'view-inverter-claims', label: 'ติดตามอินเวอร์เตอร์ส่งเคลม' }
+    { mountId: 'inverter-claims-view-mount', file: 'inverter-claims-view.html?v=inverter-claim-link-1', viewId: 'view-inverter-claims', label: 'ติดตามอินเวอร์เตอร์ส่งเคลม' },
+    { mountId: 'device-inventory-view-mount', file: 'device-inventory-view.html?v=stock-dashboard-2col-1', viewId: 'view-device-inventory', label: 'สต๊อกอินเวอร์เตอร์และแบตเตอรี่' },
+    { mountId: 'battery-claims-view-mount', file: 'battery-claims-view.html?v=stock-claims-2', viewId: 'view-battery-claims', label: 'ติดตามแบตเตอรี่ส่งเคลม' }
   ];
   await Promise.all(viewFragments.map(async fragment => {
     const mount = document.getElementById(fragment.mountId);

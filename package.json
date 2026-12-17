@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
+    "deploy:worker": "npx --yes wrangler deploy",
+    "dev:worker": "npx --yes wrangler dev",
     "build:css": "tailwindcss -i ./src/tailwind.css -o ./public/tailwind.css --minify",
     "build": "npm run build:css"
   },
