@@ -256,6 +256,7 @@ class SolarTrackingApp {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.success === false) {
+      console.error(`API ${options.method} ${path} failed (${response.status}):`, result.error || result);
       throw new Error(result.error || `Request failed (${response.status})`);
     }
     return result;

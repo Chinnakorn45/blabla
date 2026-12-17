@@ -649,6 +649,7 @@ html.app-initializing::after {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  z-index: 200;
 }
 
 .app-toast {
