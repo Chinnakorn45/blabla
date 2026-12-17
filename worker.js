@@ -416,12 +416,25 @@ function equipmentError(message) {
 }
 
 function normalizeShippingProof(proof) {
+  if (typeof proof === 'string') {
+    try { proof = JSON.parse(proof); }
+    catch { throw equipmentError('ไฟล์หลักฐานไม่ถูกต้องหรือมีขนาดเกิน 1 MB'); }
+  }
   if (proof == null) return null;
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
   if (!proof || typeof proof !== 'object' || !allowedTypes.includes(proof.type) || typeof proof.data !== 'string' || !proof.data.startsWith(`data:${proof.type};base64,`) || proof.data.length > 1400000) {
     throw equipmentError('ไฟล์หลักฐานไม่ถูกต้องหรือมีขนาดเกิน 1 MB');
   }
   return { name: String(proof.name || 'shipping-proof').slice(0, 200), type: proof.type, data: proof.data };
+}
+
+function normalizeInverterClaim(row) {
+  if (!row || typeof row !== 'object') return row;
+  if (typeof row.shipping_proof === 'string') {
+    try { row.shipping_proof = row.shipping_proof ? JSON.parse(row.shipping_proof) : null; }
+    catch { row.shipping_proof = null; }
+  }
+  return row;
 }
 
 function dongleError(message, status = 400) {
@@ -880,7 +893,7 @@ class DataStore {
   }
 
   async getInverterClaims() {
-    return [...(await this.load()).inverterClaims].sort((a,b) => String(b.sent_at).localeCompare(String(a.sent_at)));
+    return [...(await this.load()).inverterClaims].map(normalizeInverterClaim).sort((a,b) => String(b.sent_at).localeCompare(String(a.sent_at)));
   }
 
   async saveInverterClaim(payload, id = null) {
@@ -1188,7 +1201,7 @@ class DataStore {
   }
 
   async getBatteryClaims() {
-    return [...(await this.load()).batteryClaims].sort((a,b) => String(b.sent_at).localeCompare(String(a.sent_at)));
+    return [...(await this.load()).batteryClaims].map(normalizeInverterClaim).sort((a,b) => String(b.sent_at).localeCompare(String(a.sent_at)));
   }
 
   async saveBatteryClaim(payload = {}, id = null) {

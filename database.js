@@ -1255,6 +1255,10 @@ function normalizeInverterClaim(row) {
   return row;
 }
 function normalizeShippingProof(proof) {
+  if (typeof proof === 'string') {
+    try { proof = JSON.parse(proof); }
+    catch { throw equipmentError('ไฟล์หลักฐานไม่ถูกต้องหรือมีขนาดเกิน 1 MB'); }
+  }
   if (proof == null) return null;
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
   if (!proof || typeof proof !== 'object' || !allowedTypes.includes(proof.type) || typeof proof.data !== 'string' || !proof.data.startsWith(`data:${proof.type};base64,`) || proof.data.length > 1400000) {
