@@ -498,7 +498,13 @@ class SolarTrackingApp {
     modal?.classList.remove('flex');
   }
 
-  newInverterClaim() {
+  async newInverterClaim() {
+    try {
+      const stock = await this.requestJson('/api/device-inventory/inverter');
+      this.deviceInventory.inverter = stock.items || [];
+    } catch (error) {
+      console.warn('Unable to refresh inverter stock before opening claim form:', error);
+    }
     const modal = document.getElementById('inverter-claim-modal');
     modal?.classList.remove('hidden');
     document.getElementById('inverter-claim-form')?.reset();
@@ -528,9 +534,9 @@ class SolarTrackingApp {
     if (serial) { serial.value = item?.serial_number || ''; serial.readOnly = !!item; }
   }
 
-  editInverterClaim(id) {
+  async editInverterClaim(id) {
     const item = this.inverterClaims.find(row => Number(row.id) === Number(id)); if (!item) return;
-    this.newInverterClaim();
+    await this.newInverterClaim();
     this.populateInverterClaimStock(item.inventory_id);
     for (const [field,key] of [['id','id'],['model','model'],['serial','serial_number'],['project','project_name'],['date','sent_at'],['contact','contact_person'],['tracking','tracking_number'],['courier','courier'],['status','status'],['result','result']]) document.getElementById(`inverter-claim-${field}`).value = item[key] || '';
     this.renderInverterClaimProofPreview(item.shipping_proof);
@@ -562,12 +568,30 @@ class SolarTrackingApp {
     event.preventDefault();
     const id = document.getElementById('inverter-claim-id').value;
     const file = document.getElementById('inverter-claim-proof').files?.[0];
+    const inventorySelect = document.getElementById('inverter-claim-inventory');
+    let inventoryId = inventorySelect?.value || '';
+    if (inventoryId) {
+      try {
+        const stock = await this.requestJson('/api/device-inventory/inverter');
+        this.deviceInventory.inverter = stock.items || [];
+        if (!this.deviceInventory.inverter.some(item => Number(item.id) === Number(inventoryId))) {
+          inventorySelect.value = '';
+          document.getElementById('inverter-claim-model').readOnly = false;
+          document.getElementById('inverter-claim-serial').readOnly = false;
+          this.showToast('รายการอินเวอร์เตอร์นี้ไม่อยู่ในสต๊อกแล้ว กรุณากรอกข้อมูลเองหรือเลือกรายการใหม่', 'warning');
+          return;
+        }
+      } catch (error) {
+        this.showToast(`ตรวจสอบสต๊อกอินเวอร์เตอร์ไม่สำเร็จ: ${error.message}`, 'error');
+        return;
+      }
+    }
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
     if (file && (!allowedTypes.includes(file.type) || file.size > 1024 * 1024)) return this.showToast('แนบได้เฉพาะ JPG, PNG, WebP หรือ PDF ขนาดไม่เกิน 1 MB', 'error');
     try {
       const previousProof = this.inverterClaims.find(item => String(item.id) === id)?.shipping_proof || null;
       const shipping_proof = file ? { name: file.name, type: file.type, data: await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('อ่านไฟล์แนบไม่สำเร็จ')); reader.readAsDataURL(file); }) } : (document.getElementById('inverter-claim-proof-remove').checked ? null : previousProof);
-      const body = { inventory_id: document.getElementById('inverter-claim-inventory')?.value || null, model: document.getElementById('inverter-claim-model').value, serial_number: document.getElementById('inverter-claim-serial').value, project_name: document.getElementById('inverter-claim-project').value, sent_at: document.getElementById('inverter-claim-date').value, contact_person: document.getElementById('inverter-claim-contact').value, tracking_number: document.getElementById('inverter-claim-tracking').value, courier: document.getElementById('inverter-claim-courier').value, shipping_proof, status: document.getElementById('inverter-claim-status').value, result: document.getElementById('inverter-claim-result').value };
+      const body = { inventory_id: inventoryId || null, model: document.getElementById('inverter-claim-model').value, serial_number: document.getElementById('inverter-claim-serial').value, project_name: document.getElementById('inverter-claim-project').value, sent_at: document.getElementById('inverter-claim-date').value, contact_person: document.getElementById('inverter-claim-contact').value, tracking_number: document.getElementById('inverter-claim-tracking').value, courier: document.getElementById('inverter-claim-courier').value, shipping_proof, status: document.getElementById('inverter-claim-status').value, result: document.getElementById('inverter-claim-result').value };
       await this.requestJson(id ? `/api/inverter-claims/${encodeURIComponent(id)}` : '/api/inverter-claims', { method: id ? 'PUT' : 'POST', body }); this.closeInverterClaimForm(); await this.loadInverterClaims(); this.showToast('บันทึกรายการเคลมแล้ว', 'success');
     }
     catch (error) { this.showToast(`บันทึกไม่สำเร็จ: ${error.message}`, 'error'); }
