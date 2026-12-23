@@ -1162,7 +1162,7 @@ class DataStore {
     if (!Number.isSafeInteger(toolId) || toolId <= 0) throw equipmentError('รหัสเครื่องมือไม่ถูกต้อง');
     if (!actor) throw equipmentError('กรุณาระบุผู้รับผิดชอบ');
     const definitions = {
-      checkout_request: { title: 'ส่งคำขอเบิก', from: ['available'], to: 'pending_approval' },
+      checkout_request: { title: 'เบิกเครื่องมือ (อนุมัติอัตโนมัติ)', from: ['available'], to: 'borrowed' },
       approve: { title: 'อนุมัติการเบิก', from: ['pending_approval'], to: 'borrowed' },
       reject: { title: 'ปฏิเสธคำขอเบิก', from: ['pending_approval'], to: 'available' },
       return: { title: 'รับคืนเข้าคลัง', from: ['borrowed'], to: 'available' },
@@ -1202,7 +1202,7 @@ class DataStore {
     tool.updated_at = now;
     const eventId = Math.max(Date.now(), ...memory.toolEvents.map(event => Number(event.id) + 1 || 0));
     const event = { id: eventId, tool_id: toolId, event_type: type, title: definition.title, actor, requested_by: requestedBy,
-      project_name: projectName || previousProject || '', detail, created_at: now };
+      project_name: projectName || previousProject || '', detail, photo: typeof payload.photo === 'string' ? payload.photo : '', created_at: now };
     memory.toolEvents.push(event);
     await this.save();
     return { success: true, tool, event };
