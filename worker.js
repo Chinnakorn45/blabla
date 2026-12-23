@@ -207,6 +207,7 @@ async function handleApi(request, env, url) {
     if (!id && method === 'GET') return json({ success: true, items: await store.getDeviceInventory(type) });
     if (!id && method === 'POST') return json(await store.addDeviceInventory(type, await request.json()), 201);
     if (id && method === 'PUT') return json(await store.updateDeviceInventory(type, id, await request.json()));
+    if (id && method === 'DELETE') return json(await store.deleteDeviceInventory(type, id));
   }
 
   if (path === '/api/battery-claims' && method === 'GET') return json({ success: true, claims: await store.getBatteryClaims() });
@@ -1250,6 +1251,20 @@ class DataStore {
     item.updated_at = new Date().toISOString();
     await this.save();
     return { success: true, item };
+  }
+
+  async deleteDeviceInventory(type, id) {
+    if (!['inverter', 'battery'].includes(type)) throw equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง');
+    const itemId = Number(id);
+    if (!Number.isSafeInteger(itemId) || itemId <= 0) throw equipmentError('รหัสรายการไม่ถูกต้อง');
+    const memory = await this.load();
+    const item = memory.deviceInventory.find(row => row.asset_type === type && Number(row.id) === itemId);
+    if (!item) throw equipmentError('ไม่พบรายการสต็อก');
+    memory.deviceInventory = memory.deviceInventory.filter(row => !(row.asset_type === type && Number(row.id) === itemId));
+    const claims = type === 'inverter' ? (memory.inverterClaims || []) : (memory.batteryClaims || []);
+    claims.forEach(claim => { if (Number(claim.inventory_id) === itemId) claim.inventory_id = null; });
+    await this.save();
+    return { success: true };
   }
 
   async getBatteryClaims() {
