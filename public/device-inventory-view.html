@@ -5,7 +5,7 @@
     <p class="mt-1 text-sm text-slate-300">รายการอุปกรณ์จะแสดงใต้แต่ละหมวด กดรับเข้าเพื่อเพิ่มอุปกรณ์</p>
   </header>
 
-  <section class="grid gap-4 lg:grid-cols-2" aria-label="สรุปสต๊อกอุปกรณ์">
+  <section class="device-inventory-summary-grid grid gap-4" aria-label="สรุปสต๊อกอุปกรณ์">
     <article class="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-5">
       <div class="mb-3 flex items-center justify-between"><h3 class="font-bold text-slate-900">ภาพรวมอินเวอร์เตอร์</h3><span class="rounded-full bg-blue-100 px-3 py-1 text-xs font-bold text-blue-800">รวม <strong id="device-stat-inverter-total">0</strong></span></div>
       <div class="grid grid-cols-3 gap-2"><div class="rounded-xl bg-emerald-50 p-3"><span class="block text-[11px] text-emerald-700">ในคลัง</span><strong id="device-stat-inverter-warehouse" class="mt-1 block text-xl text-emerald-800">0</strong></div><div class="rounded-xl bg-sky-50 p-3"><span class="block text-[11px] text-sky-700">เบิกแล้ว</span><strong id="device-stat-inverter-issued" class="mt-1 block text-xl text-sky-800">0</strong></div><div class="rounded-xl bg-rose-50 p-3"><span class="block text-[11px] text-rose-700">ชำรุด</span><strong id="device-stat-inverter-damaged" class="mt-1 block text-xl text-rose-800">0</strong></div></div>
@@ -16,7 +16,7 @@
     </article>
   </section>
 
-  <div class="grid items-start gap-5 lg:grid-cols-2">
+  <div class="device-inventory-sections-grid grid items-start gap-5">
     <section class="overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-sm">
       <header class="flex flex-wrap items-center justify-between gap-3 border-b border-blue-100 bg-gradient-to-r from-blue-50 to-white p-4 sm:p-5">
         <div class="flex items-center gap-3"><span class="inventory-category-icon bg-blue-100 text-blue-700"><i data-lucide="zap" class="h-5 w-5"></i></span><div><h3 class="font-bold text-slate-900">อินเวอร์เตอร์ในคลัง <span id="inverter-stock-count" class="ml-1 rounded-full bg-blue-100 px-2 py-1 text-xs text-blue-800">0</span></h3><p class="mt-1 text-xs text-slate-500">รายการอินเวอร์เตอร์และสถานะล่าสุด</p></div></div>

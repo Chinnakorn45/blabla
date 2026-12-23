@@ -2014,3 +2014,33 @@ body > main {
   }
   body.tool-checkout-mode #tool-checkout-items .tool-checkout-card > div:last-child button { width: 100%; min-width: 0; padding: 10px 6px; white-space: normal; line-height: 1.35; }
 }
+.device-inventory-summary-grid,
+.device-inventory-sections-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+}
+.device-inventory-table-shell { overflow-x: auto !important; }
+.device-inventory-table { width: 100% !important; min-width: 0 !important; table-layout: auto !important; }
+@media (max-width: 767px) {
+  .view-panel .device-inventory-table-shell { display: block !important; overflow: visible !important; }
+  .view-panel .device-inventory-table,
+  .view-panel .device-inventory-table tbody { display: block !important; width: 100% !important; }
+  .view-panel .device-inventory-table thead { display: none !important; }
+  .view-panel .device-inventory-table tbody { display: grid !important; gap: 10px; }
+  .view-panel .device-inventory-table tbody tr {
+    display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 0;
+    overflow: hidden; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff;
+  }
+  .view-panel .device-inventory-table tbody td {
+    display: flex !important; align-items: flex-start; justify-content: space-between; gap: 12px;
+    width: 100% !important; min-width: 0; padding: 9px 11px !important;
+    white-space: normal !important; text-align: right !important; border-bottom: 1px solid #f1f5f9;
+    font-size: 12px;
+  }
+  .view-panel .device-inventory-table tbody td::before {
+    content: attr(data-label); flex: 0 0 76px; color: #64748b;
+    font-family: inherit; font-size: 10px; font-weight: 700; text-align: left;
+  }
+  .view-panel .device-inventory-table tbody td:last-child { display: block !important; border-bottom: 0; text-align: left !important; }
+  .view-panel .device-inventory-table tbody td:last-child::before { display: block; margin-bottom: 6px; }
+  .view-panel .device-inventory-table tbody td:last-child > * { margin: 2px; }
+}
