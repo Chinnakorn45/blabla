@@ -221,6 +221,16 @@ async function handleApi(request, env, url) {
   if (path === '/api/tools' && method === 'GET') {
     return json({ success: true, ...(await store.getToolRegistry()) });
   }
+  if (path === '/api/tool-categories' && method === 'GET') {
+    return json({ success: true, categories: await store.getToolCategories() });
+  }
+  if (path === '/api/tool-categories' && method === 'POST') {
+    return json(await store.addToolCategory(await request.json()), 201);
+  }
+  const toolCategoryPath = path.match(/^\/api\/tool-categories\/(.+)$/);
+  if (toolCategoryPath && method === 'DELETE') {
+    return json(await store.deleteToolCategory(decodeURIComponent(toolCategoryPath[1])));
+  }
   if (path === '/api/tools' && method === 'POST') {
     return json(await store.saveToolAsset(await request.json()), 201);
   }
@@ -535,6 +545,7 @@ class DataStore {
       batteryClaims: [],
       deviceInventory: [],
       toolAssets: [],
+      toolCategories: [],
       toolEvents: [],
       dongles: [],
       cts: []
@@ -554,6 +565,7 @@ class DataStore {
       if (!Array.isArray(this.cache.batteryClaims)) this.cache.batteryClaims = [];
       if (!Array.isArray(this.cache.deviceInventory)) this.cache.deviceInventory = [];
       if (!Array.isArray(this.cache.toolAssets)) this.cache.toolAssets = [];
+      if (!Array.isArray(this.cache.toolCategories)) this.cache.toolCategories = [];
       if (!Array.isArray(this.cache.toolEvents)) this.cache.toolEvents = [];
       if (!Array.isArray(this.cache.dongles)) this.cache.dongles = [];
       if (!Array.isArray(this.cache.cts)) this.cache.cts = [];
@@ -577,6 +589,7 @@ class DataStore {
       const needsEquipmentMigration = !Array.isArray(this.cache.equipmentCatalog) ||
         !Array.isArray(this.cache.equipmentIssues);
       const needsToolMigration = !Array.isArray(this.cache.toolAssets) || !Array.isArray(this.cache.toolEvents);
+      const needsToolCategoryMigration = !Array.isArray(this.cache.toolCategories);
       const needsDongleMigration = !Array.isArray(this.cache.dongles);
       const needsCTMigration = !Array.isArray(this.cache.cts);
       const needsDeviceInventoryMigration = !Array.isArray(this.cache.deviceInventory) || !Array.isArray(this.cache.batteryClaims);
@@ -586,10 +599,11 @@ class DataStore {
       if (!Array.isArray(this.cache.batteryClaims)) this.cache.batteryClaims = [];
       if (!Array.isArray(this.cache.deviceInventory)) this.cache.deviceInventory = [];
       if (!Array.isArray(this.cache.toolAssets)) this.cache.toolAssets = [];
+      if (!Array.isArray(this.cache.toolCategories)) this.cache.toolCategories = [];
       if (!Array.isArray(this.cache.toolEvents)) this.cache.toolEvents = [];
       if (!Array.isArray(this.cache.dongles)) this.cache.dongles = [];
       if (!Array.isArray(this.cache.cts)) this.cache.cts = [];
-      if (needsEquipmentMigration || needsToolMigration || needsDongleMigration || needsCTMigration || needsDeviceInventoryMigration) await this.save();
+      if (needsEquipmentMigration || needsToolMigration || needsToolCategoryMigration || needsDongleMigration || needsCTMigration || needsDeviceInventoryMigration) await this.save();
     } catch {
       this.cache = this.emptyStore();
     }
@@ -1038,6 +1052,44 @@ class DataStore {
         repair: tools.filter(tool => ['maintenance', 'damaged', 'lost'].includes(tool.status)).length
       }
     };
+  }
+
+  async getToolCategories() {
+    const memory = await this.load();
+    memory.toolCategories ||= [];
+    const categories = new Map();
+    [...memory.toolCategories, ...memory.toolAssets.map(tool => tool.category)]
+      .map(value => typeof value === 'string' ? value.trim() : '')
+      .filter(Boolean)
+      .forEach(name => categories.set(name.toLocaleLowerCase(), name));
+    return [...categories.values()].sort((a, b) => a.localeCompare(b, 'th'));
+  }
+
+  async addToolCategory(payload = {}) {
+    const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+    if (!name) throw equipmentError('กรุณาระบุชื่อหมวดหมู่');
+    if (name.length > 60) throw equipmentError('ชื่อหมวดหมู่ต้องไม่เกิน 60 ตัวอักษร');
+    const memory = await this.load();
+    memory.toolCategories ||= [];
+    if ([...memory.toolCategories, ...memory.toolAssets.map(tool => tool.category)].some(item => String(item || '').trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      throw equipmentError('มีหมวดหมู่นี้อยู่แล้ว');
+    }
+    memory.toolCategories.push(name);
+    await this.save();
+    return { success: true, categories: await this.getToolCategories() };
+  }
+
+  async deleteToolCategory(name) {
+    const memory = await this.load();
+    memory.toolCategories ||= [];
+    if (memory.toolAssets.some(tool => String(tool.category || '').trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      throw equipmentError('หมวดหมู่นี้มีเครื่องมือใช้งานอยู่ ลบไม่ได้');
+    }
+    const initialCount = memory.toolCategories.length;
+    memory.toolCategories = memory.toolCategories.filter(item => item.toLocaleLowerCase() !== name.toLocaleLowerCase());
+    if (memory.toolCategories.length === initialCount) throw equipmentError('ไม่พบหมวดหมู่');
+    await this.save();
+    return { success: true, categories: await this.getToolCategories() };
   }
 
   async getToolAsset(id) {
