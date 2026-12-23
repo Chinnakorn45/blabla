@@ -47,7 +47,7 @@
   </script>
 
   <!-- Custom CSS -->
-  <link rel="stylesheet" href="styles.css?v=toast-layer-1">
+  <link rel="stylesheet" href="styles.css?v=tool-checkout-mobile-2">
 </head>
 <body class="bg-slate-100 text-slate-800 font-sans min-h-screen antialiased flex flex-col">
   <div id="file-open-notice" style="display:none;padding:18px;margin:18px;border:1px solid #f59e0b;border-radius:12px;background:#fffbeb;color:#78350f;font-family:Tahoma,Arial,sans-serif;line-height:1.6">
@@ -544,6 +544,10 @@
     <div id="ct-view-mount"></div>
 
     <div id="equipment-view-mount"></div>
+    <div id="tool-checkout-view-mount"></div>
+    <div id="tool-event-modal" class="fixed inset-0 z-[120] hidden items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" onclick="if(event.target===this) app.closeToolEventForm()">
+      <section class="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="tool-event-title"><h3 id="tool-event-title" class="mb-4 text-base font-bold text-slate-900">บันทึกกิจกรรม</h3><form id="tool-event-form" onsubmit="app.saveToolEvent(event)" class="grid gap-3"></form></section>
+    </div>
     <div id="inverter-claims-view-mount"></div>
     <div id="device-inventory-view-mount"></div>
     <div id="battery-claims-view-mount"></div>
@@ -1340,7 +1344,14 @@
     </div>
   </div>
   <datalist id="brand-datalist"></datalist>
-  </main>
+    <div id="tool-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm" onclick="if(event.target===this) app.closeToolDetail()">
+    <section class="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="tool-detail-title">
+      <div class="sticky top-0 z-10 flex items-start justify-between border-b border-slate-100 bg-white p-4"><div><div class="text-[10px] uppercase tracking-wider text-slate-400">Tool detail & timeline</div><h3 id="tool-detail-title" class="mt-1 text-base font-bold text-slate-900">รายละเอียดเครื่องมือ</h3></div><button type="button" onclick="app.closeToolDetail()" class="rounded-lg p-2 text-slate-400 hover:bg-slate-100" aria-label="ปิด"><i data-lucide="x" class="h-5 w-5"></i></button></div>
+      <div id="tool-detail-content" class="p-4 sm:p-5"></div>
+    </section>
+  </div>
+
+</main>
 
   <div id="warehouse-model-stock-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4" onclick="if (event.target === this) app.closeWarehouseModelStockModal()">
     <section class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl space-y-4 max-h-[85vh] flex flex-col" role="dialog" aria-modal="true" aria-labelledby="warehouse-model-stock-title">
@@ -1378,7 +1389,7 @@
   <!-- Frontend Logic -->
   <script>
     if (window.location.protocol !== 'file:') {
-      window.solarLibrariesReady.then(() => window.loadSolarScripts(['settings.js', 'app.js?v=inverter-claim-errors-1', 'equipment.js?v=qr-tool-view-1']));
+      window.solarLibrariesReady.then(() => window.loadSolarScripts(['settings.js', 'app.js?v=tool-checkout-page-2', 'equipment.js?v=tool-detail-history-4']));
     }
   </script>
 </body>

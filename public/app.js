@@ -73,19 +73,28 @@ class SolarTrackingApp {
 
   async init() {
     this.bindEvents();
-    const deepLinkToolId = new URLSearchParams(window.location.search).get('tool');
-    if (deepLinkToolId) {
-      // QR scan deep link: jump straight to the tool detail, skip the dashboard.
-      this.showView('equipment');
+    const params = new URLSearchParams(window.location.search);
+    const deepLinkToolId = params.get('tool');
+    const toolRegistryDeepLink = params.get('tool-register') === '1';
+    const toolCheckoutDeepLink = params.get('tool-checkout') === '1';
+    if (deepLinkToolId || toolRegistryDeepLink || toolCheckoutDeepLink) {
+      // QR links open the requested tool workflow directly, skipping the dashboard.
+      this.showView(toolCheckoutDeepLink ? 'tool-checkout' : 'equipment');
       document.body.classList.add('loading-deep-link');
     }
     await appSettings.syncWithServer();
     appSettings.updateBrandDatalist();
     window.addEventListener('focus', () => appSettings.refreshFromServer());
     await this.checkBackendConnectivity();
-    if (deepLinkToolId) {
+    if (deepLinkToolId || toolRegistryDeepLink || toolCheckoutDeepLink) {
       this.refreshIcons();
       await this.loadEquipmentData();
+      if (toolCheckoutDeepLink) {
+        this.toolSelectionMode = true;
+        this.selectedToolIds = new Set();
+        this.renderToolRegistry();
+        this.renderToolCheckoutPage();
+      }
       document.body.classList.remove('loading-deep-link');
       return;
     }
@@ -308,12 +317,13 @@ class SolarTrackingApp {
     const labels = { warehouse: ['ในคลัง','bg-emerald-100 text-emerald-700'], issued: ['เบิกแล้ว','bg-sky-100 text-sky-700'], damaged: ['ชำรุด','bg-rose-100 text-rose-700'] };
     const rows = items.map(item => {
       const [label,badge] = labels[item.status] || ['ไม่ทราบสถานะ','bg-slate-100 text-slate-600'];
-      const actions = item.status === 'damaged'
+      const statusActions = item.status === 'damaged'
         ? `<button onclick="app.updateDeviceStatus('${type}',${Number(item.id)},'warehouse')" class="rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700">คืนเข้าคลัง</button>`
         : `${item.status === 'warehouse' ? `<button onclick="app.openDeviceIssue('${type}',${Number(item.id)})" class="rounded-lg bg-blue-50 px-2 py-1.5 text-[11px] font-semibold text-blue-700">เบิก</button>` : `<button onclick="app.updateDeviceStatus('${type}',${Number(item.id)},'warehouse')" class="rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-semibold text-emerald-700">คืนคลัง</button>`}<button onclick="app.updateDeviceStatus('${type}',${Number(item.id)},'damaged')" class="rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-700">ชำรุด</button>`;
+      const actions = `${statusActions}<button onclick="app.openDeviceInventoryEdit('${type}',${Number(item.id)})" class="rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-700">แก้ไข</button><button onclick="app.deleteDeviceInventoryItem('${type}',${Number(item.id)})" class="rounded-lg bg-rose-50 px-2 py-1.5 text-[11px] font-semibold text-rose-700">ลบ</button>`;
       return `<tr class="border-b border-slate-100"><td class="whitespace-nowrap px-3 py-3 font-mono text-xs font-semibold">${this.escapeHtml(item.serial_number)}</td><td class="px-3 py-3 text-xs">${this.escapeHtml(item.model)}</td><td class="whitespace-nowrap px-3 py-3"><span class="rounded-full px-2 py-1 text-[10px] font-bold ${badge}">${label}</span></td><td class="px-3 py-3 text-xs">${this.escapeHtml(item.project_name || '-')}</td><td class="whitespace-nowrap px-3 py-3 text-right">${actions}</td></tr>`;
     }).join('');
-    host.innerHTML = `<div class="device-inventory-table-shell"><table class="min-w-[650px] text-left"><thead class="bg-slate-50 text-[10px] font-bold text-slate-500"><tr><th class="px-3 py-3">Serial Number</th><th class="px-3 py-3">รุ่น</th><th class="px-3 py-3">สถานะ</th><th class="px-3 py-3">โครงการ</th><th class="px-3 py-3 text-right">จัดการ</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    host.innerHTML = `<div class="device-inventory-table-shell w-full"><table class="w-full min-w-[650px] text-left"><thead class="bg-slate-50 text-[10px] font-bold text-slate-500"><tr><th class="px-3 py-3">Serial Number</th><th class="px-3 py-3">รุ่น</th><th class="px-3 py-3">สถานะ</th><th class="px-3 py-3">โครงการ</th><th class="px-3 py-3 text-right">จัดการ</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
   openDeviceInventory(type) {
@@ -360,6 +370,44 @@ class SolarTrackingApp {
     if (!window.confirm(`ยืนยัน${action}?`)) return;
     try { await this.requestJson(`/api/device-inventory/${type}/${id}`, { method: 'PUT', body: { status } }); await this.loadDeviceInventory(); this.showToast(`อัปเดตสถานะแล้ว`, 'success'); }
     catch (error) { this.showToast(`อัปเดตสถานะไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  openDeviceInventoryEdit(type, id) {
+    const item = (this.deviceInventory?.[type] || []).find(row => Number(row.id) === Number(id));
+    if (!item) return this.showToast('ไม่พบรายการสต็อก', 'error');
+    document.getElementById('device-edit-type').value = type;
+    document.getElementById('device-edit-id').value = item.id;
+    document.getElementById('device-edit-model').value = item.model || '';
+    document.getElementById('device-edit-serial').value = item.serial_number || '';
+    this.openEntryModal('device-edit-modal');
+  }
+
+  async saveDeviceInventoryEdit(event) {
+    event.preventDefault();
+    const type = document.getElementById('device-edit-type').value;
+    const id = document.getElementById('device-edit-id').value;
+    try {
+      await this.requestJson(`/api/device-inventory/${type}/${id}`, {
+        method: 'PATCH',
+        body: { model: document.getElementById('device-edit-model').value, serial_number: document.getElementById('device-edit-serial').value }
+      });
+      this.closeEntryModal('device-edit-modal');
+      await this.loadDeviceInventory();
+      this.showToast('บันทึกการแก้ไขอุปกรณ์แล้ว', 'success');
+    } catch (error) { this.showToast(`แก้ไขอุปกรณ์ไม่สำเร็จ: ${error.message}`, 'error'); }
+  }
+
+  async deleteDeviceInventoryItem(type, id) {
+    const item = (this.deviceInventory?.[type] || []).find(row => Number(row.id) === Number(id));
+    if (!item) return this.showToast('ไม่พบรายการสต็อก', 'error');
+    if (!window.confirm(`ยืนยันลบ ${item.model} · ${item.serial_number} ออกจากสต็อก? ประวัติเคลมที่เชื่อมอยู่จะยังเก็บไว้ แต่จะตัดการเชื่อมกับรายการนี้`)) return;
+    try {
+      await this.requestJson(`/api/device-inventory/${type}/${id}`, { method: 'DELETE' });
+      await this.loadDeviceInventory();
+      if (type === 'inverter') await this.loadInverterClaims();
+      else await this.loadBatteryClaims();
+      this.showToast('ลบรายการออกจากสต็อกแล้ว', 'success');
+    } catch (error) { this.showToast(`ลบรายการไม่สำเร็จ: ${error.message}`, 'error'); }
   }
 
   async loadBatteryClaims() {
@@ -707,7 +755,7 @@ class SolarTrackingApp {
 
   showView(viewId) {
     this.closeMainNavigation();
-    const views = ['dashboard', 'warehouse', 'field', 'form', 'success', 'database', 'settings', 'dongle', 'ct', 'equipment', 'inverter-claims', 'device-inventory', 'battery-claims'];
+    const views = ['dashboard', 'warehouse', 'field', 'form', 'success', 'database', 'settings', 'dongle', 'ct', 'equipment', 'tool-checkout', 'inverter-claims', 'device-inventory', 'battery-claims'];
     views.forEach(v => {
       const el = document.getElementById(`view-${v}`);
       if (el) {
@@ -720,6 +768,7 @@ class SolarTrackingApp {
     });
 
     this.currentView = viewId;
+    document.body.classList.toggle('tool-checkout-mode', viewId === 'tool-checkout');
     this.updateNavButtons(viewId);
     window.scrollTo(0, 0);
     this.refreshIcons();
@@ -734,6 +783,8 @@ class SolarTrackingApp {
       this.populateDbProjectDropdowns().then(() => this.loadCTData());
     } else if (viewId === 'equipment') {
       this.populateDbProjectDropdowns().then(() => this.loadEquipmentData());
+    } else if (viewId === 'tool-checkout') {
+      this.loadEquipmentData();
     } else if (viewId === 'inverter-claims') {
       this.populateDbProjectDropdowns().then(() => this.loadInverterClaims());
     } else if (viewId === 'device-inventory') {
@@ -4571,7 +4622,8 @@ async function initializeSolarApp() {
     { mountId: 'database-view-mount', file: 'database-view.html?v=filter-layout-1', viewId: 'view-database', label: 'ตารางข้อมูล' },
     { mountId: 'dongle-view-mount', file: 'dongle-view.html', viewId: 'view-dongle', label: 'สต๊อกดองเกิ้ล' },
     { mountId: 'ct-view-mount', file: 'ct-view.html', viewId: 'view-ct', label: 'จัดการ CT' },
-    { mountId: 'equipment-view-mount', file: 'equipment-view.html', viewId: 'view-equipment', label: 'ทะเบียนเครื่องมือช่าง' },
+    { mountId: 'equipment-view-mount', file: 'equipment-view.html?v=tool-selection-page-qr-2', viewId: 'view-equipment', label: 'ทะเบียนเครื่องมือช่าง' },
+    { mountId: 'tool-checkout-view-mount', file: 'tool-checkout-view.html?v=tool-checkout-page-2', viewId: 'view-tool-checkout', label: 'เบิกและคืนเครื่องมือ' },
     { mountId: 'inverter-claims-view-mount', file: 'inverter-claims-view.html?v=inverter-claim-link-1', viewId: 'view-inverter-claims', label: 'ติดตามอินเวอร์เตอร์ส่งเคลม' },
     { mountId: 'device-inventory-view-mount', file: 'device-inventory-view.html?v=stock-dashboard-2col-1', viewId: 'view-device-inventory', label: 'สต๊อกอินเวอร์เตอร์และแบตเตอรี่' },
     { mountId: 'battery-claims-view-mount', file: 'battery-claims-view.html?v=stock-claims-2', viewId: 'view-battery-claims', label: 'ติดตามแบตเตอรี่ส่งเคลม' }

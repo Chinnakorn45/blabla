@@ -219,6 +219,21 @@ app.get('/api/tools', async (req, res) => {
   }
 });
 
+app.get('/api/tool-categories', async (req, res) => {
+  try { res.json({ success: true, categories: await db.getToolCategories() }); }
+  catch (err) { res.status(500).json({ success: false, error: err.message }); }
+});
+
+app.post('/api/tool-categories', async (req, res) => {
+  try { res.status(201).json(await db.addToolCategory(req.body || {})); }
+  catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+
+app.delete('/api/tool-categories/:name', async (req, res) => {
+  try { res.json(await db.deleteToolCategory(req.params.name)); }
+  catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
+});
+
 app.post('/api/tools', async (req, res) => {
   try {
     res.status(201).json(await db.saveToolAsset(req.body || {}));
@@ -267,6 +282,14 @@ app.post('/api/device-inventory/:type', async (req, res) => {
 app.put('/api/device-inventory/:type/:id', async (req, res) => {
   try { res.json(await db.updateDeviceInventory(req.params.type, req.params.id, req.body || {})); }
   catch (err) { res.status(err.code === 'STOCK_CONFLICT' ? 409 : (err.status || 400)).json({ success: false, error: err.message }); }
+});
+app.patch('/api/device-inventory/:type/:id', async (req, res) => {
+  try { res.json(await db.editDeviceInventory(req.params.type, req.params.id, req.body || {})); }
+  catch (err) { res.status(err.code === 'STOCK_CONFLICT' ? 409 : (err.status || 400)).json({ success: false, error: err.message }); }
+});
+app.delete('/api/device-inventory/:type/:id', async (req, res) => {
+  try { res.json(await db.deleteDeviceInventory(req.params.type, req.params.id)); }
+  catch (err) { res.status(err.status || 400).json({ success: false, error: err.message }); }
 });
 app.get('/api/battery-claims', async (req, res) => {
   try { res.json({ success: true, claims: await db.getBatteryClaims() }); }

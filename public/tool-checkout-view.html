@@ -1,0 +1,11 @@
+<section id="view-tool-checkout" class="view-panel hidden w-full space-y-5">
+  <header class="rounded-2xl bg-slate-900 p-5 text-white shadow-lg sm:flex sm:items-center sm:justify-between sm:gap-6">
+    <div><div class="text-[10px] uppercase tracking-[.18em] text-violet-300">Tool Checkout</div><h2 class="mt-1 text-xl font-bold">เลือกเบิกและคืนเครื่องมือ</h2><p class="mt-1 text-xs text-slate-300">เลือกเครื่องมือที่พร้อมใช้งานเพื่อเบิก หรือบันทึกคืนจากรายการที่เบิกอยู่</p></div>
+    <div class="mt-3 flex gap-2 sm:mt-0"><div class="rounded-xl bg-white/10 px-4 py-2 text-center"><span class="block text-[10px] text-slate-300">พร้อมเบิก</span><b id="tool-checkout-available-count" class="text-lg">0</b></div><div class="rounded-xl bg-white/10 px-4 py-2 text-center"><span class="block text-[10px] text-slate-300">เบิกอยู่</span><b id="tool-checkout-borrowed-count" class="text-lg">0</b></div></div>
+  </header>
+  <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div class="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between"><div><h3 class="text-sm font-bold text-slate-900">รายการเครื่องมือ</h3><p class="mt-1 text-[11px] text-slate-500">เครื่องมือที่เบิกอยู่จะแสดงจางและไม่สามารถเลือกซ้ำได้</p></div><input id="tool-checkout-search" oninput="app.renderToolCheckoutPage()" placeholder="ค้นหาชื่อ รุ่น หรือรหัสเครื่องมือ" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs sm:max-w-xs"></div>
+    <div id="tool-checkout-items" class="grid gap-3 p-3 sm:grid-cols-2 sm:p-4 xl:grid-cols-3"><div class="col-span-full rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">กำลังโหลดรายการเครื่องมือ...</div></div>
+    <div id="tool-checkout-cart" class="hidden border-t border-violet-100 bg-violet-50/70 p-3 sm:p-4"></div>
+  </section>
+</section>

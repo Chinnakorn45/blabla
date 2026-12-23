@@ -37,6 +37,7 @@ let memoryStore = {
   batteryClaims: [],
   deviceInventory: [],
   toolAssets: [],
+  toolCategories: [],
   toolEvents: [],
   dongles: [],
   cts: [],
@@ -77,6 +78,7 @@ function useJsonFallback() {
       memoryStore.batteryClaims ||= [];
       memoryStore.deviceInventory ||= [];
       memoryStore.toolAssets ||= [];
+      memoryStore.toolCategories ||= [];
       memoryStore.toolEvents ||= [];
       memoryStore.dongles ||= [];
       memoryStore.cts ||= [];
@@ -84,11 +86,11 @@ function useJsonFallback() {
       saveJsonStore();
     } catch (err) {
       console.error('Failed reading existing JSON file, initializing new store:', err);
-      memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], batteryClaims: [], deviceInventory: [], toolAssets: [], toolEvents: [], dongles: [], cts: [], settings: null };
+      memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], batteryClaims: [], deviceInventory: [], toolAssets: [], toolCategories: [], toolEvents: [], dongles: [], cts: [], settings: null };
       saveJsonStore();
     }
   } else {
-    memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], batteryClaims: [], deviceInventory: [], toolAssets: [], toolEvents: [], dongles: [], cts: [], settings: null };
+    memoryStore = { panels: [], projects: [], equipmentCatalog: [], equipmentIssues: [], inverterClaims: [], batteryClaims: [], deviceInventory: [], toolAssets: [], toolCategories: [], toolEvents: [], dongles: [], cts: [], settings: null };
     saveJsonStore();
   }
 }
@@ -200,6 +202,14 @@ function setupTables() {
       `);
 
       db.run(`
+        CREATE TABLE IF NOT EXISTS tool_categories (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+
+      db.run(`
         CREATE TABLE IF NOT EXISTS tool_events (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           tool_id INTEGER NOT NULL REFERENCES tool_assets(id) ON DELETE CASCADE,
@@ -209,6 +219,7 @@ function setupTables() {
           requested_by TEXT,
           project_name TEXT,
           detail TEXT,
+          photo TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
       `);
@@ -287,6 +298,7 @@ function setupTables() {
           memoryStore.equipmentCatalog ||= [];
           memoryStore.equipmentIssues ||= [];
           memoryStore.toolAssets ||= [];
+          memoryStore.toolCategories ||= [];
           memoryStore.toolEvents ||= [];
           memoryStore.dongles ||= [];
           memoryStore.cts ||= [];
@@ -314,8 +326,13 @@ function setupTables() {
         });
         const ensureToolEventRequester = () => db.all('PRAGMA table_info(tool_events)', (eventPragmaErr, eventColumns) => {
           if (eventPragmaErr) return reject(eventPragmaErr);
-          if (eventColumns.some(column => column.name === 'requested_by')) return ensureToolAssetPhoto();
-          db.run('ALTER TABLE tool_events ADD COLUMN requested_by TEXT', alterErr => alterErr ? reject(alterErr) : ensureToolAssetPhoto());
+          if (eventColumns.some(column => column.name === 'requested_by')) return ensureToolEventPhoto();
+          db.run('ALTER TABLE tool_events ADD COLUMN requested_by TEXT', alterErr => alterErr ? reject(alterErr) : ensureToolEventPhoto());
+        });
+        const ensureToolEventPhoto = () => db.all('PRAGMA table_info(tool_events)', (eventPragmaErr, eventColumns) => {
+          if (eventPragmaErr) return reject(eventPragmaErr);
+          if (eventColumns.some(column => column.name === 'photo')) return ensureToolAssetPhoto();
+          db.run('ALTER TABLE tool_events ADD COLUMN photo TEXT', alterErr => alterErr ? reject(alterErr) : ensureToolAssetPhoto());
         });
         db.all('PRAGMA table_info(panels)', (pragmaErr, columns) => {
           if (pragmaErr) return reject(pragmaErr);
@@ -1349,6 +1366,59 @@ function updateDeviceInventory(type, id, payload = {}) {
   }
   return new Promise((resolve, reject) => db.run(`UPDATE device_inventory SET status=?, project_name=CASE WHEN ?='issued' THEN ? ELSE project_name END, responsible=CASE WHEN ?='issued' THEN ? ELSE responsible END, issued_at=CASE WHEN ?='issued' THEN ? ELSE issued_at END, updated_at=CURRENT_TIMESTAMP WHERE asset_type=? AND id=?`, [nextStatus,nextStatus,project,nextStatus,responsible,nextStatus,issuedAt,type,Number(id)], function(err) { if (err) return reject(err); if (!this.changes) return reject(equipmentError('ไม่พบรายการสต๊อก')); db.get('SELECT * FROM device_inventory WHERE id=?', [Number(id)], (getErr,row) => getErr ? reject(getErr) : resolve({ success:true, item:row })); }));
 }
+function editDeviceInventory(type, id, payload = {}) {
+  if (!DEVICE_TYPES.has(type)) return Promise.reject(equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง'));
+  const itemId = Number(id);
+  const model = String(payload.model || '').trim();
+  const serial = String(payload.serial_number || '').trim();
+  if (!Number.isSafeInteger(itemId) || itemId <= 0) return Promise.reject(equipmentError('รหัสรายการไม่ถูกต้อง'));
+  if (!model || !serial) return Promise.reject(equipmentError('กรุณาระบุรุ่นและ Serial Number'));
+  if (useJsonStore) {
+    const rows = memoryStore.deviceInventory || [];
+    const item = rows.find(row => row.asset_type === type && Number(row.id) === itemId);
+    if (!item) return Promise.reject(equipmentError('ไม่พบรายการสต็อก'));
+    if (rows.some(row => row.asset_type === type && Number(row.id) !== itemId && String(row.serial_number).toLocaleLowerCase() === serial.toLocaleLowerCase())) return Promise.reject(stockConflict(`Serial Number ${serial} มีในสต็อกแล้ว`));
+    Object.assign(item, { model, serial_number: serial, updated_at: new Date().toISOString() });
+    saveJsonStore();
+    return Promise.resolve({ success: true, item });
+  }
+  return new Promise((resolve, reject) => db.run('UPDATE device_inventory SET model=?, serial_number=?, updated_at=CURRENT_TIMESTAMP WHERE asset_type=? AND id=?', [model, serial, type, itemId], function (error) {
+    if (error) return reject(error.code === 'SQLITE_CONSTRAINT' ? stockConflict(`Serial Number ${serial} มีในสต็อกแล้ว`) : error);
+    if (!this.changes) return reject(equipmentError('ไม่พบรายการสต็อก'));
+    db.get('SELECT * FROM device_inventory WHERE asset_type=? AND id=?', [type, itemId], (getError, item) => getError ? reject(getError) : resolve({ success: true, item }));
+  }));
+}
+
+function deleteDeviceInventory(type, id) {
+  if (!DEVICE_TYPES.has(type)) return Promise.reject(equipmentError('ประเภทอุปกรณ์ไม่ถูกต้อง'));
+  const itemId = Number(id);
+  if (!Number.isSafeInteger(itemId) || itemId <= 0) return Promise.reject(equipmentError('รหัสรายการไม่ถูกต้อง'));
+  if (useJsonStore) {
+    const rows = memoryStore.deviceInventory || [];
+    const item = rows.find(row => row.asset_type === type && Number(row.id) === itemId);
+    if (!item) return Promise.reject(equipmentError('ไม่พบรายการสต็อก'));
+    memoryStore.deviceInventory = rows.filter(row => !(row.asset_type === type && Number(row.id) === itemId));
+    const claims = type === 'inverter' ? (memoryStore.inverterClaims || []) : (memoryStore.batteryClaims || []);
+    claims.forEach(claim => { if (Number(claim.inventory_id) === itemId) claim.inventory_id = null; });
+    saveJsonStore();
+    return Promise.resolve({ success: true });
+  }
+  return new Promise((resolve, reject) => db.serialize(() => {
+    db.run('BEGIN IMMEDIATE', beginError => {
+      if (beginError) return reject(beginError);
+      const rollback = error => db.run('ROLLBACK', () => reject(error));
+      const claimTable = type === 'inverter' ? 'inverter_claims' : 'battery_claims';
+      db.run(`UPDATE ${claimTable} SET inventory_id=NULL WHERE inventory_id=?`, [itemId], updateError => {
+        if (updateError) return rollback(updateError);
+        db.run('DELETE FROM device_inventory WHERE asset_type=? AND id=?', [type, itemId], function (deleteError) {
+          if (deleteError) return rollback(deleteError);
+          if (!this.changes) return rollback(equipmentError('ไม่พบรายการสต็อก'));
+          db.run('COMMIT', commitError => commitError ? rollback(commitError) : resolve({ success: true }));
+        });
+      });
+    });
+  }));
+}
 function getBatteryClaims() {
   if (useJsonStore) return Promise.resolve([...(memoryStore.batteryClaims || [])].sort((a,b) => String(b.sent_at).localeCompare(String(a.sent_at))));
   return new Promise((resolve,reject) => db.all('SELECT * FROM battery_claims ORDER BY sent_at DESC, id DESC', (err,rows) => err ? reject(err) : resolve((rows || []).map(normalizeInverterClaim))));
@@ -1700,6 +1770,67 @@ function getToolRegistry() {
   });
 }
 
+function getToolCategories() {
+  if (useJsonStore) {
+    memoryStore.toolCategories ||= [];
+    const categories = new Map();
+    [...memoryStore.toolCategories, ...(memoryStore.toolAssets || []).map(tool => tool.category)]
+      .map(value => typeof value === 'string' ? value.trim() : '')
+      .filter(Boolean)
+      .forEach(name => categories.set(name.toLocaleLowerCase(), name));
+    return Promise.resolve([...categories.values()].sort((a, b) => a.localeCompare(b, 'th')));
+  }
+  return new Promise((resolve, reject) => {
+    db.all(`SELECT name FROM (
+      SELECT name FROM tool_categories UNION SELECT category AS name FROM tool_assets
+      WHERE category IS NOT NULL AND TRIM(category) != ''
+    ) ORDER BY name COLLATE NOCASE`, (error, rows) => {
+      if (error) return reject(error);
+      resolve((rows || []).map(row => row.name));
+    });
+  });
+}
+
+async function addToolCategory(payload = {}) {
+  const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+  if (!name) throw equipmentError('กรุณาระบุชื่อหมวดหมู่');
+  if (name.length > 60) throw equipmentError('ชื่อหมวดหมู่ต้องไม่เกิน 60 ตัวอักษร');
+  if (useJsonStore) {
+    memoryStore.toolCategories ||= [];
+    if (memoryStore.toolCategories.some(item => item.toLocaleLowerCase() === name.toLocaleLowerCase())) throw equipmentError('มีหมวดหมู่นี้อยู่แล้ว');
+    memoryStore.toolCategories.push(name);
+    saveJsonStore();
+    return { success: true, categories: await getToolCategories() };
+  }
+  return new Promise((resolve, reject) => db.run('INSERT INTO tool_categories (name) VALUES (?)', [name], async function (error) {
+    if (error) return reject(error.code === 'SQLITE_CONSTRAINT' ? equipmentError('มีหมวดหมู่นี้อยู่แล้ว') : error);
+    resolve({ success: true, categories: await getToolCategories() });
+  }));
+}
+
+async function deleteToolCategory(rawName) {
+  const name = String(rawName || '').trim();
+  if (!name) throw equipmentError('ไม่พบชื่อหมวดหมู่');
+  if (useJsonStore) {
+    memoryStore.toolCategories ||= [];
+    if ((memoryStore.toolAssets || []).some(tool => String(tool.category || '').toLocaleLowerCase() === name.toLocaleLowerCase())) throw equipmentError('หมวดหมู่นี้มีเครื่องมือใช้งานอยู่ ลบไม่ได้');
+    const before = memoryStore.toolCategories.length;
+    memoryStore.toolCategories = memoryStore.toolCategories.filter(item => item.toLocaleLowerCase() !== name.toLocaleLowerCase());
+    if (before === memoryStore.toolCategories.length) throw equipmentError('ไม่พบหมวดหมู่');
+    saveJsonStore();
+    return { success: true, categories: await getToolCategories() };
+  }
+  return new Promise((resolve, reject) => db.get('SELECT COUNT(*) AS count FROM tool_assets WHERE category = ? COLLATE NOCASE', [name], (countError, row) => {
+    if (countError) return reject(countError);
+    if (row?.count) return reject(equipmentError('หมวดหมู่นี้มีเครื่องมือใช้งานอยู่ ลบไม่ได้'));
+    db.run('DELETE FROM tool_categories WHERE name = ? COLLATE NOCASE', [name], async function (error) {
+      if (error) return reject(error);
+      if (!this.changes) return reject(equipmentError('ไม่พบหมวดหมู่'));
+      resolve({ success: true, categories: await getToolCategories() });
+    });
+  }));
+}
+
 async function getToolAsset(id) {
   const toolId = Number(id);
   if (!Number.isSafeInteger(toolId) || toolId <= 0) throw equipmentError('รหัสเครื่องมือไม่ถูกต้อง');
@@ -1803,10 +1934,12 @@ async function createToolEvent(id, payload = {}) {
   const requestedBy = typeof payload.requested_by === 'string' ? payload.requested_by.trim() : '';
   const projectName = typeof payload.project_name === 'string' ? payload.project_name.trim() : '';
   const detail = typeof payload.detail === 'string' ? payload.detail.trim() : '';
+  const photo = typeof payload.photo === 'string' ? payload.photo : '';
   if (!Number.isSafeInteger(toolId) || toolId <= 0) throw equipmentError('รหัสเครื่องมือไม่ถูกต้อง');
   if (!actor) throw equipmentError('กรุณาระบุผู้รับผิดชอบ');
+  if (type === 'checkout_request' && !['แม็ก', 'เจแปน'].includes(actor)) throw equipmentError('ผู้เป็นพยานต้องเลือกแม็กหรือเจแปน');
   const definitions = {
-    checkout_request: { title: 'ส่งคำขอเบิก', from: ['available'], to: 'pending_approval' },
+    checkout_request: { title: 'เบิกเครื่องมือ (อนุมัติอัตโนมัติ)', from: ['available'], to: 'borrowed' },
     approve: { title: 'อนุมัติการเบิก', from: ['pending_approval'], to: 'borrowed' },
     reject: { title: 'ปฏิเสธคำขอเบิก', from: ['pending_approval'], to: 'available' },
     return: { title: 'รับคืนเข้าคลัง', from: ['borrowed'], to: 'available' },
@@ -1822,8 +1955,10 @@ async function createToolEvent(id, payload = {}) {
     throw equipmentError('กรุณาระบุรายละเอียดกิจกรรม');
   }
   if (type === 'checkout_request' && !requestedBy) throw equipmentError('กรุณาระบุชื่อผู้ขอเบิก');
-  if (type === 'checkout_request' && requestedBy.toLocaleLowerCase() === actor.toLocaleLowerCase()) throw equipmentError('ผู้ขอเบิกและผู้บันทึกคำขอต้องเป็นคนละคน');
+  if (type === 'checkout_request' && requestedBy.toLocaleLowerCase() === actor.toLocaleLowerCase()) throw equipmentError('ผู้ขอเบิกและผู้เป็นพยานต้องเป็นคนละคน');
   if (type === 'checkout_request' && !projectName) throw equipmentError('กรุณาระบุโครงการหรือสถานที่ใช้งาน');
+  if (['checkout_request', 'return'].includes(type) && !/^data:image\/(jpeg|png|webp);base64,/i.test(photo)) throw equipmentError(type === 'return' ? 'กรุณาถ่ายรูปเครื่องมือก่อนบันทึกคืน' : 'กรุณาถ่ายรูปเครื่องมือก่อนเบิก');
+  if (photo.length > 1400000) throw equipmentError('รูปหลักฐานมีขนาดเกินกำหนด');
 
   if (useJsonStore) {
     memoryStore.toolAssets ||= [];
@@ -1840,7 +1975,7 @@ async function createToolEvent(id, payload = {}) {
     if (type === 'return') tool.location = payload.location?.trim() || tool.location;
     if (type === 'return' || type === 'repair_complete') tool.condition_note = detail || tool.condition_note;
     tool.updated_at = now;
-    const event = { id: Date.now(), tool_id: toolId, event_type: type, title: definition.title, actor, requested_by: requestedBy, project_name: projectName || previousProject || '', detail, created_at: now };
+    const event = { id: Date.now(), tool_id: toolId, event_type: type, title: definition.title, actor, requested_by: requestedBy, project_name: projectName || previousProject || '', detail, photo: photo || '', created_at: now };
     memoryStore.toolEvents.push(event);
     saveJsonStore();
     return { success: true, tool, event };
@@ -1858,8 +1993,8 @@ async function createToolEvent(id, payload = {}) {
     db.run(`UPDATE tool_assets SET status=?, current_holder=?, current_project=?, expected_return_at=?, location=?, condition_note=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
       [nextStatus, nextHolder, nextProject, expected, location, condition, toolId], updateError => {
         if (updateError) return reject(updateError);
-        db.run('INSERT INTO tool_events (tool_id, event_type, title, actor, requested_by, project_name, detail) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [toolId, type, definition.title, actor, requestedBy, projectName || current.tool.current_project || '', detail], async eventError => {
+        db.run('INSERT INTO tool_events (tool_id, event_type, title, actor, requested_by, project_name, detail, photo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [toolId, type, definition.title, actor, requestedBy, projectName || current.tool.current_project || '', detail, photo || null, new Date().toISOString()], async eventError => {
             if (eventError) return reject(eventError);
             try {
               const fresh = await getToolAsset(toolId);
@@ -2416,6 +2551,8 @@ module.exports = {
   getDeviceInventory,
   addDeviceInventory,
   updateDeviceInventory,
+  editDeviceInventory,
+  deleteDeviceInventory,
   getBatteryClaims,
   saveBatteryClaim,
   deleteBatteryClaim,
@@ -2425,6 +2562,9 @@ module.exports = {
   saveEquipmentIssue,
   deleteEquipmentIssue,
   getToolRegistry,
+  getToolCategories,
+  addToolCategory,
+  deleteToolCategory,
   getToolAsset,
   saveToolAsset,
   createToolEvent,
